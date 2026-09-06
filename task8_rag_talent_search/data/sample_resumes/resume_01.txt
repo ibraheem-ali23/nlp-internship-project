@@ -1,0 +1,13 @@
+Name: Sarah Chen
+Title: Senior Machine Learning Engineer
+
+Summary:
+Machine learning engineer with 6 years of experience building production NLP and computer vision systems. Deep expertise in PyTorch, transformer architectures, and MLOps pipelines.
+
+Skills: Python, PyTorch, TensorFlow, NLP, Transformers, Docker, Kubernetes, AWS, SQL
+
+Experience:
+- Senior ML Engineer at DataForge Inc (2021-Present): Led a team building a real-time recommendation engine serving 10M+ users. Reduced inference latency by 40% via model quantization.
+- ML Engineer at VisionTech (2018-2021): Built object detection pipelines for autonomous inspection robots.
+
+Education: M.S. in Computer Science, Stanford University

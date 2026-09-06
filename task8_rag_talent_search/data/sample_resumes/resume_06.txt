@@ -1,0 +1,13 @@
+Name: David Kim
+Title: DevOps Engineer
+
+Summary:
+DevOps engineer with 5 years of experience automating CI/CD pipelines and managing cloud infrastructure at scale.
+
+Skills: Terraform, AWS, GCP, Kubernetes, Docker, Jenkins, Python, Bash
+
+Experience:
+- DevOps Engineer at CloudScale (2020-Present): Migrated infrastructure to a multi-cloud Kubernetes setup, cutting deployment time by 60%.
+- Systems Administrator at NetOps (2018-2020): Managed on-prem server infrastructure for a mid-size enterprise.
+
+Education: B.S. in Computer Science, Georgia Tech

@@ -1,0 +1,32 @@
+[
+  {
+    "id": "1",
+    "context": "The Amazon rainforest is a moist broadleaf tropical rainforest in the Amazon biome that covers most of the Amazon basin of South America. This basin encompasses 7,000,000 square kilometers, of which 5,500,000 square kilometers are covered by the rainforest. The majority of the forest is contained within Brazil, with 60% of the rainforest, followed by Peru with 13%, and Colombia with 10%.",
+    "question": "Which country contains the majority of the Amazon rainforest?",
+    "answers": ["Brazil"]
+  },
+  {
+    "id": "2",
+    "context": "Marie Curie was a Polish and naturalized-French physicist and chemist who conducted pioneering research on radioactivity. She was the first woman to win a Nobel Prize, the first person to win a Nobel Prize twice, and the only person to win a Nobel Prize in two different scientific fields.",
+    "question": "How many Nobel Prizes did Marie Curie win?",
+    "answers": ["twice", "two"]
+  },
+  {
+    "id": "3",
+    "context": "Python is a high-level, general-purpose programming language. Its design philosophy emphasizes code readability with the use of significant indentation. Python was created by Guido van Rossum and first released in 1991.",
+    "question": "Who created Python?",
+    "answers": ["Guido van Rossum"]
+  },
+  {
+    "id": "4",
+    "context": "The Great Wall of China is a series of fortifications that were built across the historical northern borders of ancient Chinese states and Imperial China as protection against various nomadic groups. Several walls were built from as early as the 7th century BC, with selective stretches later joined together by Qin Shi Huang, the first Emperor of China, around 220 BC.",
+    "question": "Who joined together selective stretches of the Great Wall around 220 BC?",
+    "answers": ["Qin Shi Huang"]
+  },
+  {
+    "id": "5",
+    "context": "Mount Everest is Earth's highest mountain above sea level, located in the Mahalangur Himal sub-range of the Himalayas. The China-Nepal border runs across its summit point. Its elevation of 8,848.86 m was most recently established in 2020 by the Chinese and Nepali authorities.",
+    "question": "What is the elevation of Mount Everest?",
+    "answers": ["8,848.86 m", "8848.86 m"]
+  }
+]

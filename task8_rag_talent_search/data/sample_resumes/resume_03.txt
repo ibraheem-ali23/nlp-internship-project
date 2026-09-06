@@ -1,0 +1,13 @@
+Name: Priya Sharma
+Title: Data Scientist / NLP Specialist
+
+Summary:
+Data scientist with 5 years specializing in natural language processing, information retrieval, and semantic search systems. Published research on retrieval-augmented generation.
+
+Skills: Python, LangChain, spaCy, Hugging Face Transformers, FAISS, ChromaDB, SQL, scikit-learn
+
+Experience:
+- NLP Data Scientist at SearchWorks (2021-Present): Built a semantic search platform using vector embeddings and RAG, improving search relevance by 35%.
+- Research Assistant, NLP Lab (2019-2021): Co-authored papers on transformer-based question answering.
+
+Education: M.S. in Data Science, Carnegie Mellon University

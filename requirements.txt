@@ -1,0 +1,33 @@
+# =========================================================
+# NLP Internship Project — Combined Requirements
+# Install with: pip install -r requirements.txt
+# =========================================================
+
+# ---- Shared / general ----
+pandas>=2.0.0
+numpy>=1.24.0
+matplotlib>=3.7.0
+joblib>=1.3.0
+
+# ---- Task 1: Sentiment Analysis ----
+scikit-learn>=1.3.0
+nltk>=3.8.1
+
+# ---- Task 6: Question Answering with Transformers ----
+transformers>=4.40.0
+torch>=2.1.0
+streamlit>=1.32.0
+
+# ---- Task 8: RAG-Powered Talent Search Engine ----
+langchain>=0.2.0
+langchain-community>=0.2.0
+langchain-huggingface>=0.0.3
+langchain-text-splitters>=0.2.0
+sentence-transformers>=2.6.0
+faiss-cpu>=1.8.0
+openai>=1.30.0
+# Optional — only needed if you use Gemini instead of OpenAI in Task 8:
+# google-generativeai>=0.5.0
+
+# ---- Task 10: Autonomous Text-to-SQL Agent ----
+# (uses only the Python standard library `sqlite3` + the `openai` package above)

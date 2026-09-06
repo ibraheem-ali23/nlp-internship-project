@@ -1,0 +1,13 @@
+Name: James Okoro
+Title: Backend Software Engineer
+
+Summary:
+Backend engineer focused on distributed systems and scalable APIs. 4 years of experience with microservices architectures in fintech.
+
+Skills: Java, Spring Boot, Kafka, PostgreSQL, Redis, AWS, Kubernetes
+
+Experience:
+- Backend Engineer at PayFlow (2020-Present): Designed payment processing microservices handling 2M transactions/day.
+- Software Engineer at TechStart (2019-2020): Built internal tooling for logistics tracking.
+
+Education: B.S. in Computer Engineering, University of Lagos

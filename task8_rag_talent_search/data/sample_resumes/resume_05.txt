@@ -1,0 +1,13 @@
+Name: Aisha Al-Farsi
+Title: Machine Learning Researcher
+
+Summary:
+ML researcher with 7 years of experience in deep learning, specializing in large language models, retrieval-augmented generation, and model evaluation frameworks.
+
+Skills: Python, PyTorch, LangChain, LlamaIndex, Vector Databases, RAG, Prompt Engineering, CUDA
+
+Experience:
+- ML Research Scientist at OpenLabs AI (2020-Present): Built a RAG-based enterprise search engine used by 50+ internal teams, and led LLM evaluation efforts including bias and hallucination audits.
+- ML Engineer at CloudMinds (2017-2020): Developed NLP pipelines for customer support automation.
+
+Education: Ph.D. in Machine Learning, University of Toronto

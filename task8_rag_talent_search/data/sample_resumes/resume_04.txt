@@ -1,0 +1,13 @@
+Name: Marcus Webb
+Title: Frontend Developer
+
+Summary:
+Frontend developer with 3 years of experience crafting responsive web applications using React and TypeScript.
+
+Skills: JavaScript, TypeScript, React, Next.js, CSS, Figma, REST APIs
+
+Experience:
+- Frontend Developer at PixelCraft (2022-Present): Rebuilt the company's design system, improving page load speed by 25%.
+- Junior Developer at WebNest (2021-2022): Implemented UI components for an e-commerce platform.
+
+Education: B.S. in Information Technology, University of Michigan
