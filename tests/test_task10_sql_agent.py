@@ -134,6 +134,15 @@ def test_database_error_is_fed_back_and_corrected(db_path):
     assert "first_name" in tool_outputs[0]  # the model cannot look the names up itself: PRAGMA is blocked
 
 
+def test_error_shows_the_real_columns_when_the_prompt_is_outdated(db_path):
+    agent = scripted_agent(db_path, sql("SELECT title FROM products"), sql("SELECT product_name FROM products"), "Done.")
+    agent.schema = benchmark.outdated_schema(agent.schema)
+    assert "title" in agent.schema and "product_name" not in agent.schema
+    assert agent.run("List the products")["status"] == "answered"
+    error = next(m.content for m in agent.llm.seen_messages if isinstance(m, ToolMessage))
+    assert "product_name" in error
+
+
 def test_retry_budget_is_enforced(db_path):
     result = scripted_agent(db_path, sql("SELECT nope FROM customers"), max_retries=2).run("List the customers")
     assert (result["status"], len(result["attempts"])) == ("failed", 2)

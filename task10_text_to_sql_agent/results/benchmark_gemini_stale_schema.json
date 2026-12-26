@@ -1,0 +1,157 @@
+{
+  "stale_schema": true,
+  "mode": "llm",
+  "provider": "gemini",
+  "model": "gemini-3.5-flash-lite",
+  "n_questions": 12,
+  "n_correct": 12,
+  "n_api_errors": 0,
+  "n_self_corrected": 9,
+  "details": [
+    {
+      "id": "revenue_by_category",
+      "skills": [
+        "join",
+        "group by",
+        "aggregation"
+      ],
+      "status": "answered",
+      "correct": true,
+      "failed_attempts": 1,
+      "sql": "SELECT p.category, SUM(oi.quantity * oi.unit_price) AS total_revenue\nFROM order_items oi\nJOIN orders o ON oi.order_id = o.order_id\nJOIN products p ON oi.product_id = p.product_id\nWHERE o.status IN ('completed', 'shipped')\nGROUP BY p.category\nORDER BY total_revenue DESC"
+    },
+    {
+      "id": "top_customers",
+      "skills": [
+        "join",
+        "group by",
+        "aggregation",
+        "ranking"
+      ],
+      "status": "answered",
+      "correct": true,
+      "failed_attempts": 1,
+      "sql": "SELECT c.first_name, c.last_name, SUM(oi.quantity * oi.unit_price) AS total_spending\nFROM customers c\nJOIN orders o ON c.customer_id = o.customer_id\nJOIN order_items oi ON o.order_id = oi.order_id\nWHERE o.status IN ('completed', 'shipped')\nGROUP BY c.customer_id, c.first_name, c.last_name\nORDER BY total_spending DESC\nLIMIT 5"
+    },
+    {
+      "id": "monthly_revenue_2025",
+      "skills": [
+        "join",
+        "group by",
+        "aggregation",
+        "date filter"
+      ],
+      "status": "answered",
+      "correct": true,
+      "failed_attempts": 1,
+      "sql": "SELECT \n    strftime('%Y-%m', o.order_date) AS month, \n    SUM(oi.quantity * oi.unit_price) AS revenue\nFROM orders o\nJOIN order_items oi ON o.order_id = oi.order_id\nWHERE o.status IN ('completed', 'shipped')\n  AND strftime('%Y', o.order_date) = '2025'\nGROUP BY month\nORDER BY month"
+    },
+    {
+      "id": "orders_per_status",
+      "skills": [
+        "group by",
+        "aggregation"
+      ],
+      "status": "answered",
+      "correct": true,
+      "failed_attempts": 0,
+      "sql": "SELECT status, COUNT(*) AS order_count FROM orders GROUP BY status"
+    },
+    {
+      "id": "egypt_customers",
+      "skills": [
+        "filter",
+        "aggregation"
+      ],
+      "status": "answered",
+      "correct": true,
+      "failed_attempts": 1,
+      "sql": "SELECT COUNT(*) FROM customers WHERE country = 'Egypt'"
+    },
+    {
+      "id": "best_selling_product",
+      "skills": [
+        "join",
+        "group by",
+        "aggregation",
+        "ranking"
+      ],
+      "status": "answered",
+      "correct": true,
+      "failed_attempts": 1,
+      "sql": "\nSELECT p.product_name, SUM(oi.quantity) AS total_units\nFROM products p\nJOIN order_items oi ON p.product_id = oi.product_id\nJOIN orders o ON oi.order_id = o.order_id\nWHERE o.status IN ('completed', 'shipped')\nGROUP BY p.product_id\nORDER BY total_units DESC\nLIMIT 1;\n"
+    },
+    {
+      "id": "orders_q1_2025",
+      "skills": [
+        "date filter",
+        "aggregation"
+      ],
+      "status": "answered",
+      "correct": true,
+      "failed_attempts": 1,
+      "sql": "SELECT COUNT(*) FROM orders WHERE order_date >= '2025-01-01' AND order_date <= '2025-03-31'"
+    },
+    {
+      "id": "average_order_value",
+      "skills": [
+        "join",
+        "subquery",
+        "aggregation"
+      ],
+      "status": "answered",
+      "correct": true,
+      "failed_attempts": 0,
+      "sql": "SELECT ROUND(AVG(order_total), 2) AS avg_revenue_per_order\nFROM (\n    SELECT o.order_id, SUM(oi.quantity * oi.unit_price) AS order_total\n    FROM orders o\n    JOIN order_items oi ON o.order_id = oi.order_id\n    WHERE o.status IN ('completed', 'shipped')\n    GROUP BY o.order_id\n)"
+    },
+    {
+      "id": "cancelled_customers",
+      "skills": [
+        "join",
+        "filter",
+        "distinct"
+      ],
+      "status": "answered",
+      "correct": true,
+      "failed_attempts": 1,
+      "sql": "SELECT DISTINCT c.first_name, c.last_name FROM customers c JOIN orders o ON c.customer_id = o.customer_id WHERE o.status = 'cancelled'"
+    },
+    {
+      "id": "revenue_by_country_2024",
+      "skills": [
+        "join",
+        "group by",
+        "aggregation",
+        "date filter"
+      ],
+      "status": "answered",
+      "correct": true,
+      "failed_attempts": 1,
+      "sql": "SELECT c.country AS country, SUM(oi.quantity * oi.unit_price) AS revenue\nFROM customers c\nJOIN orders o ON c.customer_id = o.customer_id\nJOIN order_items oi ON o.order_id = oi.order_id\nWHERE o.status IN ('completed', 'shipped') AND strftime('%Y', o.order_date) = '2024'\nGROUP BY c.country\nORDER BY revenue DESC;"
+    },
+    {
+      "id": "discounted_items",
+      "skills": [
+        "join",
+        "column comparison",
+        "aggregation"
+      ],
+      "status": "answered",
+      "correct": true,
+      "failed_attempts": 0,
+      "sql": "SELECT COUNT(*) FROM order_items oi JOIN products p ON oi.product_id = p.product_id WHERE oi.unit_price < p.unit_price"
+    },
+    {
+      "id": "frequent_buyers",
+      "skills": [
+        "join",
+        "group by",
+        "having"
+      ],
+      "status": "answered",
+      "correct": true,
+      "failed_attempts": 1,
+      "sql": "SELECT c.first_name, c.last_name, COUNT(o.order_id) AS order_count\nFROM customers c\nJOIN orders o ON c.customer_id = o.customer_id\nGROUP BY c.customer_id\nHAVING order_count > 10\nORDER BY order_count DESC;"
+    }
+  ]
+}
