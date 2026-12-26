@@ -7,6 +7,9 @@ text-classification baseline to industry-level agentic systems (RAG search,
 Text-to-SQL). Every task has its own `main.py`, sample data, and (where
 applicable) a Streamlit UI.
 
+**Last updated December 2026**, following the technical feedback report from the
+Elevvo Pathways internship. See [Updates After the Internship Review](#updates-after-the-internship-review).
+
 ```
 nlp-internship-project/
 ├── task1_sentiment_analysis/       # Level 1 — Sentiment classification
@@ -239,6 +242,26 @@ measure of Text-to-SQL accuracy in general.
 > Without an API key the same agent runs on a small offline model that knows six
 > example questions, one of them misspelled on purpose to show the
 > self-correction loop. Any other question gets a clear "unsupported" answer.
+
+---
+
+## Updates After the Internship Review
+
+The Elevvo Pathways technical feedback report listed ten findings on the first
+version of this repository. All ten were addressed in December 2026:
+
+| Task | Priority | Finding | What changed |
+|---|---|---|---|
+| 1 | High | Trained on a small template-generated sample by default | Trains and tests on the IMDb corpus, removes repeated reviews and checks that none is on both sides of the split |
+| 1 | Medium | Stopword removal deleted negations | Negations are kept and attached to the next word (`NOT_good`) |
+| 6 | Medium | Evaluated on five examples only | Evaluated on all 10,570 SQuAD v1.1 validation questions |
+| 6 | Low | Comparison mixed SQuAD 1.1 and 2.0 checkpoints | All four checkpoints are trained on SQuAD 2.0; unanswerable questions are scored separately |
+| 8 | Medium | The top 3 could repeat one candidate | Chunks are grouped by resume, so the top 3 are different candidates |
+| 8 | Medium | LLM evaluation depended on an API key | The active mode is always shown, `--require-llm` enforces it, and quotes are checked against the resume |
+| 8 | Low | Bias check claimed more than it did, and guessed groups from names | Covers university, employer and seniority, using only facts stated in the resume |
+| 10 | Medium | No LangChain or CrewAI | The agent is built on LangChain |
+| 10 | Medium | The database was not an e-commerce one | New schema with customers, products, orders and order items |
+| 10 | Low | Unknown questions got unrelated rows without a key | They get a clear "unsupported" answer; 12 benchmark questions were run with a real LLM |
 
 ---
 
