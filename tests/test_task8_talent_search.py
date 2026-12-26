@@ -1,4 +1,4 @@
-"""Task 8: the index is current and the top K are distinct candidates."""
+"""Task 8: distinct candidates and a representation check limited to stated facts."""
 
 import re
 import zlib
@@ -8,6 +8,7 @@ import pytest
 from langchain_core.embeddings import Embeddings
 
 import ingest
+from bias_check import check_representation_skew
 from rag_search import TalentSearchEngine
 
 RESUME = """Name: {name}
@@ -90,3 +91,16 @@ def test_profile_is_read_from_the_bundled_resumes():
     assert (sarah["university"], sarah["employer"], sarah["seniority"]) == ("Stanford University", "DataForge Inc", "senior")
     assert profiles["resume_02.txt"]["seniority"] == "unknown"
     assert all(profile["employer"] != "unknown" for profile in profiles.values())
+
+
+def test_skew_is_flagged_for_stated_facts_only():
+    same_school = [{"name": n, "university": "Cairo University", "employer": e, "seniority": "unknown"}
+                   for n, e in (("Sarah", "A"), ("Priya", "B"), ("Aisha", "C"))]
+    report = check_representation_skew(same_school)
+    assert set(report["distributions"]) == {"university", "employer", "seniority"}
+    assert len(report["flags"]) == 1 and "university" in report["flags"][0]
+
+
+def test_mixed_backgrounds_are_not_flagged():
+    mixed = [{"university": u, "employer": u, "seniority": s} for u, s in (("A", "senior"), ("B", "junior"), ("C", "lead"))]
+    assert check_representation_skew(mixed)["is_flagged"] is False
