@@ -1,0 +1,13 @@
+{
+  "dataset": "squad",
+  "split": "validation",
+  "subset_seed": null,
+  "models": {
+    "model": {
+      "model": "distilbert/distilbert-base-cased-distilled-squad",
+      "n_examples": 10570,
+      "exact_match": 79.64,
+      "f1": 87.02
+    }
+  }
+}
