@@ -9,6 +9,7 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 
+import benchmark
 import database
 from demo_model import DEMO_QUERIES
 from sql_agent import ReadOnlyViolation, SQLAgent, validate_read_only
@@ -170,3 +171,25 @@ def test_demo_mode_declines_unknown_questions(demo_agent, question):
     result = demo_agent.run(question)
     assert (result["status"], result["rows"], result["sql"]) == ("unsupported", [], None)
     assert "Unsupported question" in result["summary"]
+
+
+# --------------------------------------------------------------------- #
+# Benchmark
+# --------------------------------------------------------------------- #
+def test_reference_queries_run_and_return_rows(demo_agent):
+    for item in benchmark.load_questions():
+        rows, _ = demo_agent.execute(item["gold_sql"])
+        assert rows, item["id"]
+
+
+def test_benchmark_counts_only_matching_rows(db_path):
+    questions = [{"id": "a", "skills": [], "question": "?", "gold_sql": "SELECT COUNT(*) FROM customers"}]
+    right = scripted_agent(db_path, sql("SELECT 15"), "15")
+    wrong = scripted_agent(db_path, sql("SELECT 14"), "14")
+    assert benchmark.run_benchmark(right, questions)["n_correct"] == 1
+    assert benchmark.run_benchmark(wrong, questions)["n_correct"] == 0
+
+
+def test_row_comparison_ignores_order_and_rounding():
+    assert benchmark.same_rows([("a", 1.001), ("b", 2)], [("b", 2.0), ("a", 1.0)])
+    assert not benchmark.same_rows([("a", 1)], [("a", 1), ("a", 1)])

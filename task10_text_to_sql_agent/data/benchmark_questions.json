@@ -1,0 +1,74 @@
+[
+  {
+    "id": "revenue_by_category",
+    "skills": ["join", "group by", "aggregation"],
+    "question": "What is the total revenue per category?",
+    "gold_sql": "SELECT p.category, ROUND(SUM(oi.quantity * oi.unit_price), 2) FROM order_items oi JOIN orders o USING (order_id) JOIN products p USING (product_id) WHERE o.status IN ('completed', 'shipped') GROUP BY p.category"
+  },
+  {
+    "id": "top_customers",
+    "skills": ["join", "group by", "aggregation", "ranking"],
+    "question": "Who are the top 5 customers by total spending? Return first name, last name and total spending.",
+    "gold_sql": "SELECT c.first_name, c.last_name, ROUND(SUM(oi.quantity * oi.unit_price), 2) AS total FROM customers c JOIN orders o USING (customer_id) JOIN order_items oi USING (order_id) WHERE o.status IN ('completed', 'shipped') GROUP BY c.customer_id ORDER BY total DESC LIMIT 5"
+  },
+  {
+    "id": "monthly_revenue_2025",
+    "skills": ["join", "group by", "aggregation", "date filter"],
+    "question": "What was the monthly revenue in 2025? Return the month as YYYY-MM and the revenue.",
+    "gold_sql": "SELECT strftime('%Y-%m', o.order_date) AS month, ROUND(SUM(oi.quantity * oi.unit_price), 2) FROM orders o JOIN order_items oi USING (order_id) WHERE o.status IN ('completed', 'shipped') AND o.order_date LIKE '2025-%' GROUP BY month"
+  },
+  {
+    "id": "orders_per_status",
+    "skills": ["group by", "aggregation"],
+    "question": "How many orders are there per status? Return the status and the number of orders.",
+    "gold_sql": "SELECT status, COUNT(*) FROM orders GROUP BY status"
+  },
+  {
+    "id": "egypt_customers",
+    "skills": ["filter", "aggregation"],
+    "question": "How many customers live in Egypt?",
+    "gold_sql": "SELECT COUNT(*) FROM customers WHERE country = 'Egypt'"
+  },
+  {
+    "id": "best_selling_product",
+    "skills": ["join", "group by", "aggregation", "ranking"],
+    "question": "Which product sold the most units? Return the product name and the units sold.",
+    "gold_sql": "SELECT p.product_name, SUM(oi.quantity) AS units FROM order_items oi JOIN orders o USING (order_id) JOIN products p USING (product_id) WHERE o.status IN ('completed', 'shipped') GROUP BY p.product_id ORDER BY units DESC LIMIT 1"
+  },
+  {
+    "id": "orders_q1_2025",
+    "skills": ["date filter", "aggregation"],
+    "question": "How many orders were placed in the first quarter of 2025?",
+    "gold_sql": "SELECT COUNT(*) FROM orders WHERE order_date BETWEEN '2025-01-01' AND '2025-03-31'"
+  },
+  {
+    "id": "average_order_value",
+    "skills": ["join", "subquery", "aggregation"],
+    "question": "What is the average revenue per order, rounded to two decimals?",
+    "gold_sql": "SELECT ROUND(AVG(total), 2) FROM (SELECT SUM(oi.quantity * oi.unit_price) AS total FROM orders o JOIN order_items oi USING (order_id) WHERE o.status IN ('completed', 'shipped') GROUP BY o.order_id)"
+  },
+  {
+    "id": "cancelled_customers",
+    "skills": ["join", "filter", "distinct"],
+    "question": "Which customers have at least one cancelled order? Return first name and last name.",
+    "gold_sql": "SELECT DISTINCT c.first_name, c.last_name FROM customers c JOIN orders o USING (customer_id) WHERE o.status = 'cancelled'"
+  },
+  {
+    "id": "revenue_by_country_2024",
+    "skills": ["join", "group by", "aggregation", "date filter"],
+    "question": "What was the revenue per customer country in 2024? Return the country and the revenue.",
+    "gold_sql": "SELECT c.country, ROUND(SUM(oi.quantity * oi.unit_price), 2) FROM customers c JOIN orders o USING (customer_id) JOIN order_items oi USING (order_id) WHERE o.status IN ('completed', 'shipped') AND o.order_date LIKE '2024-%' GROUP BY c.country"
+  },
+  {
+    "id": "discounted_items",
+    "skills": ["join", "column comparison", "aggregation"],
+    "question": "How many order items were sold below the current list price, counting orders of every status?",
+    "gold_sql": "SELECT COUNT(*) FROM order_items oi JOIN products p USING (product_id) WHERE oi.unit_price < p.unit_price"
+  },
+  {
+    "id": "frequent_buyers",
+    "skills": ["join", "group by", "having"],
+    "question": "Which customers placed more than 10 orders, counting orders of every status? Return first name, last name and the number of orders.",
+    "gold_sql": "SELECT c.first_name, c.last_name, COUNT(*) AS n FROM customers c JOIN orders o USING (customer_id) GROUP BY c.customer_id HAVING n > 10"
+  }
+]
