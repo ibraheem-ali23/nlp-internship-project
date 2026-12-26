@@ -16,6 +16,16 @@ import matplotlib.pyplot as plt
 OUTPUT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "outputs")
 
 
+def _pick_columns(rows: List[Tuple]) -> Tuple[int, List[int]]:
+    """Return the index of the column to plot and the indexes of the label columns."""
+    numeric = [i for i in range(len(rows[0])) if all(isinstance(r[i], (int, float)) for r in rows)]
+    if not numeric or len(rows[0]) < 2:
+        raise ValueError("Chart tool needs a numeric column and at least one label column.")
+    value_index = numeric[-1]
+    text_columns = [i for i in range(len(rows[0])) if i not in numeric]
+    return value_index, text_columns or [i for i in numeric if i != value_index]
+
+
 def generate_chart(
     rows: List[Tuple],
     column_names: List[str],
@@ -26,8 +36,9 @@ def generate_chart(
 ) -> str:
     """
     Args:
-        rows: list of tuples returned by the SQL query (first column = x-axis
-              labels, second column = numeric y-axis values).
+        rows: list of tuples returned by the SQL query. The last numeric column is
+              plotted; the remaining text columns are joined into the x-axis labels,
+              so ("Alice", "Nguyen", 1200.0) becomes "Alice Nguyen" -> 1200.0.
         column_names: the SQL result's column names, used for axis labels.
         chart_type: "bar" or "line".
         title: chart title.
@@ -38,11 +49,9 @@ def generate_chart(
     """
     if not rows:
         raise ValueError("No rows to chart.")
-    if len(rows[0]) < 2:
-        raise ValueError("Chart tool needs at least 2 columns: a label column and a numeric column.")
-
-    labels = [str(r[0]) for r in rows]
-    values = [r[1] for r in rows]
+    value_index, label_indexes = _pick_columns(rows)
+    labels = [" ".join(str(r[i]) for i in label_indexes) for r in rows]
+    values = [r[value_index] for r in rows]
 
     os.makedirs(output_dir, exist_ok=True)
     if not filename:
@@ -57,8 +66,8 @@ def generate_chart(
         plt.bar(labels, values, color="steelblue")
 
     plt.title(title)
-    plt.xlabel(column_names[0] if column_names else "Category")
-    plt.ylabel(column_names[1] if len(column_names) > 1 else "Value")
+    plt.xlabel(" / ".join(column_names[i] for i in label_indexes))
+    plt.ylabel(column_names[value_index])
     plt.xticks(rotation=30, ha="right")
     plt.tight_layout()
     plt.savefig(out_path, dpi=150)
@@ -69,5 +78,5 @@ def generate_chart(
 
 
 if __name__ == "__main__":
-    demo_rows = [("Engineering", 299000), ("Sales", 215000), ("Marketing", 61000), ("Human Resources", 58000)]
-    generate_chart(demo_rows, ["Department", "Total Salary"], title="Total Salary by Department")
+    demo_rows = [("Electronics", 29900), ("Home & Kitchen", 21500), ("Sports", 6100), ("Books", 5800)]
+    generate_chart(demo_rows, ["Category", "Revenue"], title="Revenue by Category")
