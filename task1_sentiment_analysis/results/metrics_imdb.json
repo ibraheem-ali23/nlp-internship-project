@@ -1,0 +1,22 @@
+{
+  "dataset": {
+    "requested_source": "imdb",
+    "source": "imdb",
+    "rows_loaded": 50000,
+    "duplicates_removed": 418,
+    "train_rows": 24781,
+    "test_rows": 24801,
+    "fallback_reason": null
+  },
+  "is_smoke_test": false,
+  "test_metrics": {
+    "Logistic Regression": {
+      "accuracy": 0.8911,
+      "macro_f1": 0.891
+    },
+    "Naive Bayes": {
+      "accuracy": 0.8587,
+      "macro_f1": 0.8587
+    }
+  }
+}
