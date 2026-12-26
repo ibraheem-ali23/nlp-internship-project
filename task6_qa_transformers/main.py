@@ -17,14 +17,14 @@ import os
 from typing import Dict, Optional
 
 from evaluate import DATASETS, compare_models_on_dataset, evaluate_model, load_eval_set
-from qa_system import DEFAULT_MODELS, QASystem
+from qa_system import DEFAULT_MODEL, QASystem
 
 RESULTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "results")
 
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Task 6: Transformer QA")
-    parser.add_argument("--model", type=str, default=DEFAULT_MODELS["DistilBERT"], help="HF model repo id to use for extractive QA.")
+    parser.add_argument("--model", type=str, default=DEFAULT_MODEL, help="HF model repo id to use for extractive QA.")
     parser.add_argument("--dataset", choices=DATASETS, default="sample",
                         help="'sample' is a 5-question functional check; 'squad' and 'squad2' measure quality.")
     parser.add_argument("--limit", type=int, default=None, help="Evaluate a fixed random subset of this size.")

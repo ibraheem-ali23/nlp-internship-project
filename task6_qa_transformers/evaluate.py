@@ -150,9 +150,9 @@ def evaluate_model(qa_system, dataset: Optional[List[Dict]] = None) -> Dict:
 def compare_models_on_dataset(model_map: Optional[Dict[str, str]] = None,
                               dataset: Optional[List[Dict]] = None) -> Dict[str, Dict]:
     """BONUS: Evaluate multiple base architectures on exactly the same examples and compare EM/F1."""
-    from qa_system import DEFAULT_MODELS, QASystem
+    from qa_system import COMPARISON_MODELS, QASystem
 
-    model_map = model_map or DEFAULT_MODELS
+    model_map = model_map or COMPARISON_MODELS
     dataset = dataset or load_sample_qa()
     results = {}
     for label, model_name in model_map.items():

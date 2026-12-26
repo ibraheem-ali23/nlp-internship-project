@@ -23,20 +23,24 @@ import numpy as np
 import torch
 from transformers import AutoModelForQuestionAnswering, AutoTokenizer
 
-# A handful of well-known extractive QA checkpoints fine-tuned on SQuAD,
-# each representing a different base transformer architecture.
-DEFAULT_MODELS = {
+# Default for single questions: trained on SQuAD v1.1, always returns a span.
+DEFAULT_MODEL = "distilbert/distilbert-base-cased-distilled-squad"
+
+# One checkpoint per architecture, all fine-tuned on SQuAD 2.0. Mixing SQuAD 1.1
+# and 2.0 checkpoints would compare training data, not architectures.
+COMPARISON_MODELS = {
     "BERT": "deepset/bert-base-cased-squad2",
-    "DistilBERT": "distilbert/distilbert-base-cased-distilled-squad",
+    "DistilBERT": "twmkn9/distilbert-base-uncased-squad2",
     "RoBERTa": "deepset/roberta-base-squad2",
     "ALBERT": "twmkn9/albert-base-v2-squad2",
 }
 
-# Some repositories only publish their weights as an old-format pickle on the main
+# These repositories only publish their weights as an old-format pickle on the main
 # branch, which current PyTorch does not load safely. These commits hold the
 # same weights as safetensors (converted by Hugging Face's SFconvertbot).
 SAFETENSORS_REVISIONS = {
     "twmkn9/albert-base-v2-squad2": "7627518e2c76d633adbf833bf99b6e07e993979e",
+    "twmkn9/distilbert-base-uncased-squad2": "a9e4040300b0a2d802ae7c7cf6719e22f0fe79f8",
 }
 
 MAX_WINDOW_TOKENS = 384
@@ -63,7 +67,7 @@ def _softmax(logits: np.ndarray) -> np.ndarray:
 class QASystem:
     """A thin wrapper around a HuggingFace extractive-QA model."""
 
-    def __init__(self, model_name: str = DEFAULT_MODELS["DistilBERT"], device: str = "cpu"):
+    def __init__(self, model_name: str = DEFAULT_MODEL, device: str = "cpu"):
         """
         Args:
             model_name: any HF model repo id fine-tuned for extractive QA.
@@ -165,7 +169,7 @@ def compare_models(context: str, question: str, model_map: Optional[Dict[str, st
     and return each model's prediction for side-by-side comparison.
     """
     results = {}
-    for label, model_name in (model_map or DEFAULT_MODELS).items():
+    for label, model_name in (model_map or COMPARISON_MODELS).items():
         try:
             results[label] = QASystem(model_name).answer(context, question)
         except Exception as exc:  # pragma: no cover - network / disk dependent

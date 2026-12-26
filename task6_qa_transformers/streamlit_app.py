@@ -11,7 +11,17 @@ model comparison.
 
 import streamlit as st
 
-from qa_system import DEFAULT_MODELS, QASystem
+from qa_system import COMPARISON_MODELS, DEFAULT_MODEL, QASystem
+
+SINGLE_MODELS = {"DistilBERT (SQuAD v1.1, default)": DEFAULT_MODEL,
+                 **{f"{label} (SQuAD 2.0)": name for label, name in COMPARISON_MODELS.items()}}
+
+
+@st.cache_resource(show_spinner=False)
+def load_model(model_name: str) -> QASystem:
+    """Load each checkpoint once per server instead of once per question."""
+    return QASystem(model_name)
+
 
 st.set_page_config(page_title="Transformer QA — Task 6", page_icon="❓", layout="centered")
 
@@ -28,8 +38,8 @@ question = st.text_input("Question", placeholder="Ask a question about the passa
 mode = st.radio("Mode", ["Single model", "Compare all models (BONUS)"], horizontal=True)
 
 if mode == "Single model":
-    model_label = st.selectbox("Base model", list(DEFAULT_MODELS.keys()), index=1)
-    model_name = DEFAULT_MODELS[model_label]
+    model_label = st.selectbox("Base model", list(SINGLE_MODELS))
+    model_name = SINGLE_MODELS[model_label]
 else:
     model_name = None
 
@@ -39,18 +49,16 @@ if st.button("Get Answer", type="primary"):
     else:
         with st.spinner("Running model(s)... first run downloads weights, please wait."):
             if mode == "Single model":
-                qa = QASystem(model_name)
-                result = qa.answer(context, question)
+                result = load_model(model_name).answer(context, question)
                 st.success(f"**Answer:** {result['answer']}")
                 st.metric("Confidence score", f"{result['score']:.4f}")
             else:
-                cols = st.columns(len(DEFAULT_MODELS))
-                for col, (label, name) in zip(cols, DEFAULT_MODELS.items()):
+                cols = st.columns(len(COMPARISON_MODELS))
+                for col, (label, name) in zip(cols, COMPARISON_MODELS.items()):
                     with col:
                         st.markdown(f"**{label}**")
                         try:
-                            qa = QASystem(name)
-                            result = qa.answer(context, question)
+                            result = load_model(name).answer(context, question)
                             st.write(result["answer"])
                             st.caption(f"score: {result['score']:.3f}")
                         except Exception as exc:
