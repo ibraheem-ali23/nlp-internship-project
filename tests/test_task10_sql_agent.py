@@ -1,4 +1,4 @@
-"""Task 10: the e-commerce database is reproducible and read-only."""
+"""Task 10: the e-commerce database, and what the agent does without an API key."""
 
 import sqlite3
 from contextlib import closing
@@ -6,6 +6,7 @@ from contextlib import closing
 import pytest
 
 import database
+from sql_agent import MOCK_QUERIES, SQLAgent
 
 
 @pytest.fixture(scope="module")
@@ -39,3 +40,24 @@ def test_connection_rejects_writes_even_without_the_guard(db_path):
     with closing(database.get_read_only_connection(db_path)) as conn:
         with pytest.raises(sqlite3.OperationalError, match="readonly"):
             conn.execute("DELETE FROM orders")
+
+
+# --------------------------------------------------------------------- #
+# No API key configured
+# --------------------------------------------------------------------- #
+@pytest.fixture
+def mock_agent(db_path, monkeypatch):
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    return SQLAgent(db_path=db_path)
+
+
+@pytest.mark.parametrize("question", MOCK_QUERIES)
+def test_example_questions_are_answered(mock_agent, question):
+    result = mock_agent.run(question)
+    assert result["sql"] and result["rows"]
+
+
+def test_unknown_question_is_declined(mock_agent):
+    result = mock_agent.run("How many customers live in Egypt?")
+    assert result["sql"] is None
+    assert result["summary"].startswith("Unsupported question")

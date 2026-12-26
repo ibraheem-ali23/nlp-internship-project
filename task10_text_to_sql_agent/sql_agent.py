@@ -70,6 +70,10 @@ def _normalize(question: str) -> str:
 _QUERY_BY_QUESTION = {_normalize(question): sql for question, sql in MOCK_QUERIES.items()}
 
 
+class UnsupportedQuestion(Exception):
+    """Raised in mock mode when a question is not one of `MOCK_QUERIES`."""
+
+
 class ReadOnlyViolation(Exception):
     """Raised when the agent (or the LLM) attempts a non-SELECT statement."""
 
@@ -141,11 +145,15 @@ class SQLAgent:
         if previous_error and previous_sql:
             if "no such column: unit_prise" in previous_error:
                 return previous_sql.replace("unit_prise", "unit_price")
-            # Unknown error type in mock mode -- fall back to a safe generic query.
-            return "SELECT * FROM products LIMIT 5"
+            return previous_sql  # nothing to fix: the retry budget ends the run with the database error
 
-        # generic fallback for questions that are not in the table
-        return _QUERY_BY_QUESTION.get(_normalize(question), "SELECT * FROM products LIMIT 5")
+        sql = _QUERY_BY_QUESTION.get(_normalize(question))
+        if sql is None:
+            raise UnsupportedQuestion(
+                "Unsupported question in demo mode. No LLM API key is configured, so only these example "
+                f"questions can be answered: {'; '.join(MOCK_QUERIES)}."
+            )
+        return sql
 
     # ------------------------------------------------------------------ #
     # Execution with self-correction
@@ -173,7 +181,10 @@ class SQLAgent:
         Full pipeline: NL -> SQL -> execute (with self-correction retries) -> summarize.
         Never raises on bad SQL from the LLM -- it retries or reports a clear failure.
         """
-        sql = self.nl_to_sql(question)
+        try:
+            sql = self.nl_to_sql(question)
+        except UnsupportedQuestion as exc:
+            return {"question": question, "sql": None, "attempts": [], "summary": str(exc)}
         attempts = []
         last_error = None
 
