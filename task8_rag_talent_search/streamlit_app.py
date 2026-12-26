@@ -53,7 +53,7 @@ if query:
         st.markdown("**Top Candidates**")
         for c in result["candidates"]:
             st.markdown(f"- **{c['name']}** — {c['title']}  \n"
-                        f"  _{c['source_file']}_ · similarity distance: {c['similarity_score']:.3f}")
+                        f"  _{c['source_file']}_ · cosine similarity: {c['similarity_score']:.3f}")
 
         st.markdown("**LLM Fit Explanation**")
         st.info(result["llm_explanation"])

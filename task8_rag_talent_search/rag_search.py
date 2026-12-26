@@ -3,7 +3,8 @@ rag_search.py — Task 8: RAG-Powered Talent Search Engine (Industry Level)
 
 Pipeline:
     1. Embed the recruiter's natural-language query.
-    2. Retrieve the top-3 most similar resume chunks from the FAISS vector DB.
+    2. Retrieve a wide pool of resume chunks from the FAISS vector DB, group
+       them by resume, and keep the top-K *distinct* candidates.
     3. Pass those resumes to an LLM (OpenAI by default; Gemini optional) to
        generate a text summary explaining *why* each candidate fits the query
        (the required "LLM-Based Evaluation" constraint).
@@ -15,54 +16,63 @@ transparent, template-based extractive summary so the rest of the pipeline
 """
 
 import os
-import re
 from typing import Dict, List, Optional
 
 from bias_check import check_representation_skew
 from ingest import load_vector_store
 
 
-def _extract_name(text: str) -> str:
-    match = re.search(r"Name:\s*(.+)", text)
-    return match.group(1).strip() if match else "Unknown Candidate"
-
-
-def _extract_field(text: str, field: str) -> str:
-    match = re.search(rf"{field}:\s*(.+)", text)
-    return match.group(1).strip() if match else "unknown"
+INITIAL_POOL_PER_CANDIDATE = 5  # chunks fetched per requested candidate before grouping
+MAX_CHUNKS_PER_CANDIDATE = 4    # best-matching chunks of one resume passed to the LLM
 
 
 class TalentSearchEngine:
     """Semantic resume search with LLM-generated fit explanations."""
 
-    def __init__(self, llm_provider: str = "openai", model_name: Optional[str] = None):
+    def __init__(self, llm_provider: str = "openai", model_name: Optional[str] = None, vector_store=None):
         """
         Args:
             llm_provider: "openai" or "gemini". Falls back to a template-based
                           explanation automatically if no API key is set.
             model_name: override the default chat model for the chosen provider.
+            vector_store: a prebuilt FAISS store; loaded from disk by default.
         """
         self.llm_provider = llm_provider
         self.model_name = model_name or ("gpt-4o-mini" if llm_provider == "openai" else "gemini-1.5-flash")
-        self.vector_store = load_vector_store()
+        self.vector_store = vector_store if vector_store is not None else load_vector_store()
 
     # ------------------------------------------------------------------ #
     # Retrieval
     # ------------------------------------------------------------------ #
     def retrieve(self, query: str, top_k: int = 3) -> List[Dict]:
-        results = self.vector_store.similarity_search_with_score(query, k=top_k)
-        candidates = []
-        for doc, score in results:
-            content = doc.page_content
-            candidates.append({
-                "name": _extract_name(content),
-                "title": _extract_field(content, "Title"),
-                "university": _extract_field(content, "Education"),
-                "resume_text": content,
-                "similarity_score": float(score),
-                "source_file": doc.metadata.get("candidate_file", "unknown"),
-            })
-        return candidates
+        """Return the `top_k` best distinct resumes, each ranked by its best-matching chunk."""
+        total_chunks = self.vector_store.index.ntotal
+        pool = min(top_k * INITIAL_POOL_PER_CANDIDATE, total_chunks)
+        while True:
+            chunks_by_resume: Dict[str, List] = {}
+            for doc, distance in self.vector_store.similarity_search_with_score(query, k=pool):
+                chunks_by_resume.setdefault(doc.metadata["candidate_file"], []).append((doc, float(distance)))
+            if len(chunks_by_resume) >= top_k or pool >= total_chunks:
+                break
+            pool = min(pool * 2, total_chunks)  # a few long resumes filled the pool: look further
+
+        ranked = sorted(chunks_by_resume.items(), key=lambda item: min(distance for _, distance in item[1]))
+        return [self._to_candidate(source_file, chunks) for source_file, chunks in ranked[:top_k]]
+
+    @staticmethod
+    def _to_candidate(source_file: str, chunks: List) -> Dict:
+        chunks = sorted(chunks, key=lambda item: item[1])
+        profile = chunks[0][0].metadata
+        best_chunks = sorted((doc for doc, _ in chunks[:MAX_CHUNKS_PER_CANDIDATE]),
+                             key=lambda doc: doc.metadata["chunk_index"])
+        return {
+            **{key: profile[key] for key in ("name", "title", "education", "university", "employer", "seniority")},
+            "source_file": source_file,
+            # FAISS returns the squared L2 distance; for unit vectors, cosine = 1 - distance / 2.
+            "similarity_score": round(1 - chunks[0][1] / 2, 4),
+            "matched_chunks": len(chunks),
+            "resume_text": "\n[...]\n".join(doc.page_content for doc in best_chunks),
+        }
 
     # ------------------------------------------------------------------ #
     # LLM-based evaluation (the required constraint)
@@ -123,8 +133,8 @@ class TalentSearchEngine:
         for c in candidates:
             lines.append(
                 f"- {c['name']} ({c['title']}): matched query '{query}' with "
-                f"vector similarity score {c['similarity_score']:.3f}. "
-                f"Education: {c['university']}."
+                f"cosine similarity {c['similarity_score']:.3f}. "
+                f"Education: {c['education']}."
             )
         return "\n".join(lines)
 
@@ -149,7 +159,7 @@ if __name__ == "__main__":
     output = engine.search("Find a candidate experienced in RAG and semantic search with LangChain")
     print("=== Candidates ===")
     for c in output["candidates"]:
-        print(f"- {c['name']} ({c['source_file']}) score={c['similarity_score']:.3f}")
+        print(f"- {c['name']} ({c['source_file']}) similarity={c['similarity_score']:.3f}")
     print("\n=== LLM Fit Explanation ===")
     print(output["llm_explanation"])
     print("\n=== Bias Check ===")
