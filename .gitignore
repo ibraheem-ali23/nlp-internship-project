@@ -22,6 +22,7 @@ task6_qa_transformers/outputs/
 task8_rag_talent_search/vector_store/
 task10_text_to_sql_agent/data/*.db
 task10_text_to_sql_agent/outputs/
+task10_text_to_sql_agent/results/*_partial.json
 
 # OS / editor
 .DS_Store

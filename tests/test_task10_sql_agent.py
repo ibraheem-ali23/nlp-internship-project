@@ -190,6 +190,22 @@ def test_benchmark_counts_only_matching_rows(db_path):
     assert benchmark.run_benchmark(wrong, questions)["n_correct"] == 0
 
 
+def test_benchmark_continues_after_a_provider_error(demo_agent, monkeypatch):
+    questions = [{"id": i, "skills": [], "question": q, "gold_sql": "SELECT COUNT(*) FROM customers"}
+                 for i, q in (("a", "provider down"), ("b", "How many customers do we have?"))]
+    run = demo_agent.run
+
+    def flaky_run(question):
+        if question == "provider down":
+            raise ConnectionError("rate limit")
+        return run(question)
+
+    monkeypatch.setattr(demo_agent, "run", flaky_run)
+    report = benchmark.run_benchmark(demo_agent, questions)
+    assert [d["status"] for d in report["details"]] == ["api_error", "answered"]
+    assert (report["n_correct"], report["n_api_errors"]) == (1, 1)
+
+
 def test_row_comparison_ignores_order_and_rounding():
     assert benchmark.same_rows([("a", 1.001), ("b", 2)], [("b", 2.0), ("a", 1.0)])
     assert not benchmark.same_rows([("a", 1)], [("a", 1), ("a", 1)])
