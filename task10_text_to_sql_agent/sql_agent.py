@@ -8,8 +8,8 @@ A LangChain agent with one tool, `run_sql`:
     2. The tool rejects anything that is not a single SELECT statement and runs
        the query over a **read-only** SQLite connection.
     3. Self-Correction: a database error (bad column name, syntax error, ...) is
-       returned to the model as the tool result, and the model rewrites the
-       query. After `max_retries` failed queries the run stops with a clear error.
+       returned to the model together with the current schema, and the model
+       rewrites the query. After `max_retries` failed queries the run stops with a clear error.
     4. The model answers in plain English, based on the returned rows.
     5. BONUS: numeric results can also be drawn by the chart tool.
 
@@ -68,7 +68,8 @@ SYSTEM_PROMPT = """You are a data analyst who answers questions about a SQLite e
 
 Rules:
 - Get every number from the run_sql tool. Never answer from memory and never invent rows.
-- Write one SQLite SELECT statement per call (a WITH clause is allowed). Writing to the database is impossible.
+- Write one SQLite SELECT statement per call (a WITH clause is allowed). Anything else, such as PRAGMA or a
+  write, ends the run.
 - If the tool returns a database error, fix the query and call the tool again.
 - If the database cannot answer the question, say so and do not call the tool.
 - After the query succeeds, answer the question in one to three plain sentences.
@@ -170,7 +171,9 @@ class SQLAgent:
                 log.errors.append(str(exc))
                 if len(log.errors) >= self.max_retries:
                     raise RetryBudgetExhausted(str(exc)) from exc
-                return f"DATABASE ERROR: {exc}\nFix the query and call run_sql again."
+                # Models look up the real column names before a second try. PRAGMA is blocked, so send them here.
+                return (f"DATABASE ERROR: {exc}\nFix the query and call run_sql again. "
+                        f"Current schema:\n{get_schema_description(self.db_path)}")
             log.sql, log.rows, log.columns = query, rows, columns
             return json.dumps({"columns": columns, "row_count": len(rows), "rows": rows[:MAX_ROWS_FOR_MODEL]},
                               default=str)

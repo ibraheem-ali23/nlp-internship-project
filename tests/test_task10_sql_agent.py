@@ -131,6 +131,7 @@ def test_database_error_is_fed_back_and_corrected(db_path):
     assert result["sql"] == "SELECT first_name FROM customers"
     tool_outputs = [m.content for m in agent.llm.seen_messages if isinstance(m, ToolMessage)]
     assert "no such column: nmae" in tool_outputs[0]
+    assert "first_name" in tool_outputs[0]  # the model cannot look the names up itself: PRAGMA is blocked
 
 
 def test_retry_budget_is_enforced(db_path):
