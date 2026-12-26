@@ -1,4 +1,4 @@
-"""Task 8: distinct candidates and a representation check limited to stated facts."""
+"""Task 8: distinct candidates, explicit evaluation mode, checked evidence, narrow bias check."""
 
 import re
 import zlib
@@ -6,10 +6,11 @@ import zlib
 import numpy as np
 import pytest
 from langchain_core.embeddings import Embeddings
+from langchain_core.runnables import RunnableLambda
 
 import ingest
 from bias_check import check_representation_skew
-from rag_search import TalentSearchEngine
+from rag_search import CandidateAssessment, FitReport, TalentSearchEngine, verify_evidence
 
 RESUME = """Name: {name}
 Title: {title}
@@ -34,6 +35,16 @@ class WordHashEmbeddings(Embeddings):
         return [self.embed_query(text) for text in texts]
 
 
+class FakeLLM:
+    """Returns a prepared FitReport through the structured-output interface."""
+
+    def __init__(self, *assessments):
+        self.report = FitReport(assessments=list(assessments))
+
+    def with_structured_output(self, schema):
+        return RunnableLambda(lambda _: self.report)
+
+
 @pytest.fixture
 def build_engine(tmp_path, monkeypatch):
     for variable in ("OPENAI_API_KEY", "GOOGLE_API_KEY", "GROQ_API_KEY"):
@@ -56,7 +67,7 @@ def build_engine(tmp_path, monkeypatch):
         (resume_dir / file_name).write_text(text, encoding="utf-8")
     store = ingest.build_vector_store(str(resume_dir), str(tmp_path / "index"), embeddings=WordHashEmbeddings())
 
-    return lambda: TalentSearchEngine(vector_store=store)
+    return lambda llm=None: TalentSearchEngine(vector_store=store, llm=llm)
 
 
 def test_top_k_returns_distinct_resumes(build_engine):
@@ -72,6 +83,36 @@ def test_top_k_returns_distinct_resumes(build_engine):
     scores = [c["similarity_score"] for c in candidates]
     assert scores == sorted(scores, reverse=True)
     assert all(-1 <= score <= 1 for score in scores)
+
+
+def test_without_a_key_the_result_is_labelled_as_demo(build_engine):
+    result = build_engine().search("RAG", top_k=2)
+    assert result["evaluation"]["mode"] == "demo_fallback"
+    assert "DEMO" in result["evaluation"]["label"]
+    assert all(c["assessment"]["fit"] == "not_evaluated" for c in result["candidates"])
+
+
+def test_llm_quotes_are_checked_against_the_resume(build_engine):
+    llm = FakeLLM(
+        CandidateAssessment(candidate_file="ada.txt", fit="strong", explanation="Builds RAG systems.",
+                            evidence=["Built RAG retrieval pipelines"]),
+        CandidateAssessment(candidate_file="ben.txt", fit="partial", explanation="Leads a RAG team.",
+                            evidence=["Led a team of twelve RAG engineers"]),
+    )
+    result = build_engine(llm).search("RAG", top_k=3)
+    by_file = {c["source_file"]: c["assessment"] for c in result["candidates"]}
+
+    assert result["evaluation"]["mode"] == "llm"
+    assert by_file["ada.txt"]["grounded"] is True
+    assert by_file["ben.txt"]["grounded"] is False
+    assert by_file["ben.txt"]["unverified_quotes"] == ["Led a team of twelve RAG engineers"]
+    assert by_file["cat.txt"]["fit"] == "not_evaluated"  # the model skipped this candidate
+
+
+def test_evidence_check_ignores_punctuation_but_rejects_trivial_quotes():
+    assert verify_evidence(["semantic search, with RAG"], "Semantic  search with RAG.")["grounded"]
+    assert not verify_evidence(["SQL"], "SQL and Python")["grounded"]
+    assert not verify_evidence([], "anything")["grounded"]
 
 
 def test_index_is_rebuilt_when_a_resume_changes(tmp_path):

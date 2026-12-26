@@ -4,13 +4,14 @@ main.py — Task 8: RAG-Powered Talent Search Engine (CLI entry point)
 Usage:
     python main.py --build-index                 # (re)build the FAISS vector store
     python main.py --query "Find a backend engineer with fintech experience"
+    python main.py --query "..." --provider groq   # openai, gemini or groq; default: first configured key
 """
 
 import argparse
 import json
 
 from ingest import build_vector_store
-from rag_search import TalentSearchEngine
+from rag_search import MODE_DEMO, PROVIDER_CHOICES, TalentSearchEngine
 
 
 def parse_args() -> argparse.Namespace:
@@ -18,7 +19,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--build-index", action="store_true", help="(Re)build the FAISS vector index from resumes.")
     parser.add_argument("--query", type=str, default=None, help="Natural language recruiter query.")
     parser.add_argument("--top-k", type=int, default=3, help="Number of top candidates to retrieve.")
-    parser.add_argument("--provider", type=str, default="openai", choices=["openai", "gemini"])
+    parser.add_argument("--provider", type=str, default="auto", choices=PROVIDER_CHOICES,
+                        help="LLM provider; 'auto' uses the first one with an API key.")
+    parser.add_argument("--require-llm", action="store_true",
+                        help="Fail instead of using the demo fallback when no API key is configured.")
     return parser.parse_args()
 
 
@@ -30,18 +34,15 @@ def main() -> None:
 
     if args.query:
         engine = TalentSearchEngine(llm_provider=args.provider)
+        evaluation = engine.evaluation_info
+        if evaluation["mode"] == MODE_DEMO and args.require_llm:
+            raise SystemExit("No LLM API key configured. See .env.example in the repository root.")
+        print(f"[mode] {evaluation['label']}")
+
         result = engine.search(args.query, top_k=args.top_k)
-        print(json.dumps(
-            {
-                "query": result["query"],
-                "candidates": [
-                    {k: v for k, v in c.items() if k != "resume_text"} for c in result["candidates"]
-                ],
-                "llm_explanation": result["llm_explanation"],
-                "bias_check": result["bias_check"],
-            },
-            indent=2,
-        ))
+        for candidate in result["candidates"]:
+            del candidate["resume_text"]
+        print(json.dumps(result, indent=2, ensure_ascii=False))
     elif not args.build_index:
         print("Nothing to do. Use --build-index and/or --query '...'. See --help for options.")
 
