@@ -19,7 +19,7 @@ nlp-internship-project/
 ## Quick Start
 
 ```bash
-git clone <your-repo-url>.git
+git clone https://github.com/ibraheem-ali23/nlp-internship-project.git
 cd nlp-internship-project
 python -m venv venv && source venv/bin/activate      # optional but recommended
 pip install -r requirements.txt
