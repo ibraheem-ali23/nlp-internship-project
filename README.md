@@ -166,6 +166,16 @@ python main.py --query "..." --provider groq --require-llm
 streamlit run streamlit_app.py                                 # BONUS chat UI
 ```
 
+**Example LLM run** (`gemini-3.5-flash-lite`, query "Who has RAG and LangChain experience?"), saved in
+[`results/example_gemini.json`](task8_rag_talent_search/results/example_gemini.json).
+All 8 quotes were found in the resumes:
+
+| Candidate | Title | Fit |
+|---|---|---|
+| Aisha Al-Farsi | Machine Learning Researcher | strong |
+| Priya Sharma | Data Scientist / NLP Specialist | strong |
+| Marcus Webb | Frontend Developer | weak |
+
 Six sample resumes are bundled in `data/sample_resumes/` — drop in your own
 `.txt` resumes to search your own dataset.
 
@@ -186,8 +196,8 @@ NL → SQL → execute → answer, built as a **LangChain** agent with one tool,
   120 orders over 2024–2025). It is generated from a fixed seed, so answers are
   reproducible.
 - **Self-Correction Logic (required constraint):** a database error is returned
-  to the model as the tool result, and the model rewrites the query, up to
-  `--max-retries` failed attempts.
+  to the model together with the current schema, and the model rewrites the query,
+  up to `--max-retries` failed attempts.
 - **Bonus 1 — Chart Tool:** `chart_tool.py` renders bar/line charts from
   query results alongside the text answer.
 - **Bonus 2 — Read-Only Permissions:** enforced at **two layers**: a statement
@@ -195,7 +205,8 @@ NL → SQL → execute → answer, built as a **LangChain** agent with one tool,
   native `mode=ro`, which rejects writes even if one slipped past the check.
 - **Benchmark:** `benchmark.py` runs 12 questions (joins, grouping, date filters,
   aggregations) and compares the returned rows with hand-written reference queries.
-  It needs an API key, and no score is reported here yet.
+  `--stale-schema` puts outdated column names in the prompt, so most
+  questions can only be answered by correcting the first query.
 
 ```bash
 cd task10_text_to_sql_agent
@@ -203,7 +214,19 @@ python main.py --question "What is the total revenue per category?" --chart
 python main.py --question "What was the monthly revenue in 2025?" --chart --chart-type line
 python main.py --interactive                     # interactive query loop
 python benchmark.py                              # needs an API key
+python benchmark.py --stale-schema --delay 16    # self-correction; --delay suits low rate limits
 ```
+
+**Benchmark results** (`gemini-3.5-flash-lite`), saved in
+[`results/`](task10_text_to_sql_agent/results/):
+
+| Prompt | Correct answers | Of these, after self-correction |
+|---|---|---|
+| Current schema | 12/12 | 0 |
+| Outdated column names | 12/12 | 9 |
+
+Twelve questions on a four-table database are a check that the agent works, not a
+measure of Text-to-SQL accuracy in general.
 
 > Without an API key the same agent runs on a small offline model that knows six
 > example questions, one of them misspelled on purpose to show the
