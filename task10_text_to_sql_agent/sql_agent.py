@@ -1,269 +1,240 @@
 """
 sql_agent.py — Task 10: Autonomous Text-to-SQL Agent (Industry Level)
 
-Pipeline:
-    1. Translate a natural-language question into a SQL query via an LLM
-       (OpenAI by default), grounded on the live database schema.
-    2. Execute the query against the mock SQLite database over a **read-only**
-       connection (enforced at the OS/driver level, not just by prompt).
-    3. Self-Correction: if execution raises an error (bad column name, syntax
-       error, etc.), feed the error message back to the LLM and ask it to
-       rewrite the query. Retries up to `max_retries` times without crashing.
-    4. Summarize the results in plain English.
-    5. BONUS: optionally route numeric results to the chart tool instead of
-       (or alongside) a text summary.
+A LangChain agent with one tool, `run_sql`:
 
-Without an OPENAI_API_KEY set, `SQLAgent` runs in a deterministic "mock LLM"
-mode using a small set of pattern-matched translations, so the whole pipeline
-(execution, self-correction, summarization, charting) can still be exercised
-end-to-end for demo/testing purposes.
+    1. The model gets the live database schema and the user's question, and
+       calls `run_sql` with a query it wrote.
+    2. The tool rejects anything that is not a single SELECT statement and runs
+       the query over a **read-only** SQLite connection.
+    3. Self-Correction: a database error (bad column name, syntax error, ...) is
+       returned to the model as the tool result, and the model rewrites the
+       query. After `max_retries` failed queries the run stops with a clear error.
+    4. The model answers in plain English, based on the returned rows.
+    5. BONUS: numeric results can also be drawn by the chart tool.
+
+Every result has a `mode` ("llm" or "demo") and a `status`:
+    answered     the query ran and `rows` holds its result
+    unsupported  the question was not translated into a query
+    blocked      the read-only guard rejected the query
+    failed       no valid query within the retry budget
+
+Without an API key the agent runs in demo mode: the same LangChain agent, driven
+by a lookup of a few example questions instead of an LLM (see `demo_model.py`).
 """
 
+import json
 import os
 import re
 import sqlite3
+import sys
+import time
+from contextlib import closing
+from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
+
+from langchain.agents import create_agent
+from langchain_core.language_models import BaseChatModel
+from langchain_core.tools import BaseTool, tool
+from langgraph.errors import GraphRecursionError
 
 from chart_tool import generate_chart
 from database import BUSINESS_RULES, DB_PATH, create_database, get_read_only_connection, get_schema_description
+from demo_model import DemoSQLModel
 
-# Only SELECT statements are ever allowed to reach the database.
-_WRITE_KEYWORDS = re.compile(
-    r"\b(INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|REPLACE|TRUNCATE|ATTACH|PRAGMA)\b", re.IGNORECASE
-)
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # repository root
+from shared.llm import build_chat_model, model_name_for, resolve_provider  # noqa: E402
 
-
-_SOLD = "o.status IN ('completed', 'shipped')"
-
-MOCK_QUERIES = {
-    "What is the total revenue per category?": (
-        "SELECT p.category, ROUND(SUM(oi.quantity * oi.unit_price), 2) AS revenue "
-        "FROM order_items oi JOIN orders o ON o.order_id = oi.order_id "
-        "JOIN products p ON p.product_id = oi.product_id "
-        f"WHERE {_SOLD} GROUP BY p.category ORDER BY revenue DESC"
-    ),
-    "Who are the top 5 customers by total spending?": (
-        "SELECT c.first_name, c.last_name, ROUND(SUM(oi.quantity * oi.unit_price), 2) AS total_spent "
-        "FROM customers c JOIN orders o ON o.customer_id = c.customer_id "
-        "JOIN order_items oi ON oi.order_id = o.order_id "
-        f"WHERE {_SOLD} GROUP BY c.customer_id ORDER BY total_spent DESC LIMIT 5"
-    ),
-    "What was the monthly revenue in 2025?": (
-        "SELECT strftime('%Y-%m', o.order_date) AS month, ROUND(SUM(oi.quantity * oi.unit_price), 2) AS revenue "
-        "FROM orders o JOIN order_items oi ON oi.order_id = o.order_id "
-        f"WHERE {_SOLD} AND o.order_date BETWEEN '2025-01-01' AND '2025-12-31' "
-        "GROUP BY month ORDER BY month"
-    ),
-    "How many orders are there per status?": (
-        "SELECT status, COUNT(*) AS order_count FROM orders GROUP BY status ORDER BY order_count DESC"
-    ),
-    "How many customers do we have?": "SELECT COUNT(*) AS customer_count FROM customers",
-    # Deliberately misspelled column: demonstrates the self-correction loop without an LLM.
-    "Show the price of each product (self-correction demo)": "SELECT product_name, unit_prise FROM products",
+MODE_LLM = "llm"
+MODE_DEMO = "demo"
+MODE_LABELS = {
+    MODE_LLM: "LLM agent",
+    MODE_DEMO: "DEMO - no LLM API key configured, only the built-in example questions are supported",
 }
 
+MAX_ROWS_FOR_MODEL = 50     # rows shown to the model; the caller always gets every row
+QUERY_TIMEOUT_SECONDS = 10
 
-def _normalize(question: str) -> str:
-    return " ".join(re.findall(r"\w+", question.lower()))
+# Quoted text and comments are removed before the keyword check, so a value such as
+# 'Update pending' does not look like an UPDATE statement.
+_QUOTED_OR_COMMENT = re.compile(r"'(?:[^']|'')*'|\"(?:[^\"]|\"\")*\"|--[^\n]*|/\*.*?\*/", re.DOTALL)
+_READ_STATEMENT = re.compile(r"^[\s(]*(SELECT|WITH)\b", re.IGNORECASE)
+_WRITE_KEYWORDS = re.compile(
+    r"\b(INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|REPLACE\s+INTO|TRUNCATE|ATTACH|DETACH|PRAGMA|VACUUM|REINDEX)\b",
+    re.IGNORECASE,
+)
 
+SYSTEM_PROMPT = """You are a data analyst who answers questions about a SQLite e-commerce database.
 
-_QUERY_BY_QUESTION = {_normalize(question): sql for question, sql in MOCK_QUERIES.items()}
+Rules:
+- Get every number from the run_sql tool. Never answer from memory and never invent rows.
+- Write one SQLite SELECT statement per call (a WITH clause is allowed). Writing to the database is impossible.
+- If the tool returns a database error, fix the query and call the tool again.
+- If the database cannot answer the question, say so and do not call the tool.
+- After the query succeeds, answer the question in one to three plain sentences.
 
+Business rules:
+{business_rules}
 
-class UnsupportedQuestion(Exception):
-    """Raised in mock mode when a question is not one of `MOCK_QUERIES`."""
+Database schema:
+{schema}
+"""
 
 
 class ReadOnlyViolation(Exception):
-    """Raised when the agent (or the LLM) attempts a non-SELECT statement."""
+    """Raised when the model attempts anything other than a single SELECT statement."""
+
+
+class RetryBudgetExhausted(Exception):
+    """Raised when the model used up its attempts without producing a valid query."""
+
+
+def validate_read_only(sql: str) -> None:
+    """First of the two read-only layers; the second one is SQLite's `mode=ro` connection."""
+    bare_sql = _QUOTED_OR_COMMENT.sub(" ", sql)
+    if not _READ_STATEMENT.match(bare_sql):
+        raise ReadOnlyViolation(f"Only SELECT statements are permitted. Rejected: {sql}")
+    if _WRITE_KEYWORDS.search(bare_sql):
+        raise ReadOnlyViolation(f"Query contains a disallowed write/DDL keyword. Rejected: {sql}")
+    if ";" in bare_sql.strip().rstrip(";"):
+        raise ReadOnlyViolation(f"Only one statement per query is permitted. Rejected: {sql}")
+
+
+@dataclass
+class _QueryLog:
+    """What happened in the `run_sql` tool during one question."""
+
+    attempts: List[str] = field(default_factory=list)
+    errors: List[str] = field(default_factory=list)
+    sql: Optional[str] = None  # last query that succeeded
+    rows: List[Tuple] = field(default_factory=list)
+    columns: List[str] = field(default_factory=list)
 
 
 class SQLAgent:
-    def __init__(self, db_path: str = DB_PATH, model_name: str = "gpt-4o-mini", max_retries: int = 3):
+    def __init__(self, db_path: str = DB_PATH, llm_provider: str = "auto", model_name: Optional[str] = None,
+                 max_retries: int = 3, llm: Optional[BaseChatModel] = None):
+        """
+        Args:
+            llm_provider: "auto" (first provider with a key), "openai", "gemini" or "groq".
+            model_name: override the provider's default chat model.
+            max_retries: how many failed queries are allowed per question.
+            llm: a ready LangChain chat model; built from the provider settings by default.
+        """
         create_database(db_path)
         self.db_path = db_path
-        self.model_name = model_name
         self.max_retries = max_retries
         self.schema = get_schema_description(db_path)
+        self.provider = resolve_provider(llm_provider) if llm is None else "custom"
+        self.model_name = model_name
+        self.mode = MODE_LLM
+        if llm is not None:
+            self.llm = llm
+        elif self.provider:
+            self.model_name = model_name_for(self.provider, model_name)
+            self.llm = build_chat_model(self.provider, self.model_name)
+        else:
+            self.mode = MODE_DEMO
+            self.llm = DemoSQLModel(column_names=self._column_names())
+
+    @property
+    def mode_label(self) -> str:
+        return MODE_LABELS[self.mode]
+
+    def _column_names(self) -> List[str]:
+        with closing(get_read_only_connection(self.db_path)) as conn:
+            return [row[0] for row in conn.execute(
+                "SELECT DISTINCT c.name FROM sqlite_master t JOIN pragma_table_info(t.name) c WHERE t.type = 'table'"
+            )]
 
     # ------------------------------------------------------------------ #
-    # NL -> SQL translation (LLM or mock fallback)
+    # Execution
     # ------------------------------------------------------------------ #
-    def _llm_available(self) -> bool:
-        return bool(os.environ.get("OPENAI_API_KEY"))
+    def execute(self, sql: str) -> Tuple[List[Tuple], List[str]]:
+        """Validate and run one read-only query; returns (rows, column names)."""
+        validate_read_only(sql)
+        with closing(get_read_only_connection(self.db_path)) as conn:
+            deadline = time.monotonic() + QUERY_TIMEOUT_SECONDS
+            conn.set_progress_handler(lambda: time.monotonic() > deadline, 10_000)
+            cursor = conn.execute(sql)
+            return cursor.fetchall(), [column[0] for column in cursor.description]
 
-    def nl_to_sql(self, question: str, previous_error: Optional[str] = None, previous_sql: Optional[str] = None) -> str:
-        if self._llm_available():
-            return self._nl_to_sql_llm(question, previous_error, previous_sql)
-        return self._nl_to_sql_mock(question, previous_error, previous_sql)
-
-    def _nl_to_sql_llm(self, question: str, previous_error: Optional[str], previous_sql: Optional[str]) -> str:
-        from openai import OpenAI
-
-        client = OpenAI()
-        system_prompt = (
-            "You are a SQL generation agent for a SQLite database. You may ONLY "
-            "write SELECT statements -- never INSERT, UPDATE, DELETE, DROP, ALTER, "
-            "or any other write/DDL statement. Return ONLY the raw SQL query, with "
-            "no markdown formatting, no explanation, no semicolon-separated multiple "
-            f"statements.\n\nBusiness rules: {BUSINESS_RULES}\n\nDatabase schema:\n{self.schema}"
-        )
-        user_prompt = f"Question: {question}"
-        if previous_error and previous_sql:
-            user_prompt += (
-                f"\n\nYour previous attempt was:\n{previous_sql}\n"
-                f"It failed with this database error:\n{previous_error}\n"
-                "Fix the query and return only the corrected SQL."
-            )
-
-        response = client.chat.completions.create(
-            model=self.model_name,
-            messages=[{"role": "system", "content": system_prompt}, {"role": "user", "content": user_prompt}],
-            temperature=0,
-        )
-        sql = response.choices[0].message.content.strip()
-        return self._strip_markdown_fences(sql)
-
-    @staticmethod
-    def _strip_markdown_fences(sql: str) -> str:
-        sql = re.sub(r"^```(sql)?", "", sql.strip(), flags=re.IGNORECASE)
-        sql = re.sub(r"```$", "", sql.strip())
-        return sql.strip().rstrip(";")
-
-    def _nl_to_sql_mock(self, question: str, previous_error: Optional[str] = None,
-                        previous_sql: Optional[str] = None) -> str:
-        """
-        Deterministic fallback translator used when no LLM key is configured,
-        so the rest of the pipeline (execution, self-correction, summarization)
-        remains fully runnable for demo/testing purposes.
-
-        When `previous_error` is supplied (i.e. we're being asked to
-        self-correct), it repairs the one misspelled column of `MOCK_QUERIES` to
-        demonstrate the self-correction loop actually converging, even without
-        a real LLM in the loop.
-        """
-        if previous_error and previous_sql:
-            if "no such column: unit_prise" in previous_error:
-                return previous_sql.replace("unit_prise", "unit_price")
-            return previous_sql  # nothing to fix: the retry budget ends the run with the database error
-
-        sql = _QUERY_BY_QUESTION.get(_normalize(question))
-        if sql is None:
-            raise UnsupportedQuestion(
-                "Unsupported question in demo mode. No LLM API key is configured, so only these example "
-                f"questions can be answered: {'; '.join(MOCK_QUERIES)}."
-            )
-        return sql
-
-    # ------------------------------------------------------------------ #
-    # Execution with self-correction
-    # ------------------------------------------------------------------ #
-    def _validate_read_only(self, sql: str) -> None:
-        if not sql.strip().upper().lstrip("(").startswith("SELECT"):
-            raise ReadOnlyViolation(f"Only SELECT statements are permitted. Rejected: {sql}")
-        if _WRITE_KEYWORDS.search(sql):
-            raise ReadOnlyViolation(f"Query contains a disallowed write/DDL keyword. Rejected: {sql}")
-
-    def _execute(self, sql: str) -> Tuple[List[Tuple], List[str]]:
-        self._validate_read_only(sql)
-        conn = get_read_only_connection(self.db_path)
-        try:
-            cur = conn.cursor()
-            cur.execute(sql)
-            rows = cur.fetchall()
-            columns = [desc[0] for desc in cur.description] if cur.description else []
-            return rows, columns
-        finally:
-            conn.close()
-
-    def run(self, question: str, want_chart: bool = False, chart_type: str = "bar") -> Dict:
-        """
-        Full pipeline: NL -> SQL -> execute (with self-correction retries) -> summarize.
-        Never raises on bad SQL from the LLM -- it retries or reports a clear failure.
-        """
-        try:
-            sql = self.nl_to_sql(question)
-        except UnsupportedQuestion as exc:
-            return {"question": question, "sql": None, "attempts": [], "summary": str(exc)}
-        attempts = []
-        last_error = None
-
-        for attempt in range(1, self.max_retries + 1):
-            attempts.append(sql)
+    def _build_tool(self, log: _QueryLog) -> BaseTool:
+        @tool
+        def run_sql(query: str) -> str:
+            """Run one read-only SQLite SELECT query. Returns the rows as JSON, or the database error to fix."""
+            log.attempts.append(query)
             try:
-                rows, columns = self._execute(sql)
-                result = {
-                    "question": question,
-                    "sql": sql,
-                    "attempts": attempts,
-                    "rows": rows,
-                    "columns": columns,
-                    "summary": self._summarize(question, rows, columns),
-                }
-                if want_chart and rows:
-                    try:
-                        chart_path = generate_chart(rows, columns, chart_type=chart_type, title=question[:60])
-                        result["chart_path"] = chart_path
-                    except Exception as chart_exc:
-                        result["chart_error"] = str(chart_exc)
-                return result
-
-            except ReadOnlyViolation as exc:
-                # Never retry a permissions violation -- fail closed immediately.
-                return {
-                    "question": question,
-                    "sql": sql,
-                    "attempts": attempts,
-                    "error": str(exc),
-                    "summary": "Query blocked: the agent is restricted to read-only SELECT statements.",
-                }
-
+                rows, columns = self.execute(query)
             except sqlite3.Error as exc:
-                last_error = str(exc)
-                print(f"[sql_agent] Attempt {attempt} failed: {last_error}. Retrying with self-correction...")
-                if attempt < self.max_retries:
-                    sql = self.nl_to_sql(question, previous_error=last_error, previous_sql=sql)
+                log.errors.append(str(exc))
+                if len(log.errors) >= self.max_retries:
+                    raise RetryBudgetExhausted(str(exc)) from exc
+                return f"DATABASE ERROR: {exc}\nFix the query and call run_sql again."
+            log.sql, log.rows, log.columns = query, rows, columns
+            return json.dumps({"columns": columns, "row_count": len(rows), "rows": rows[:MAX_ROWS_FOR_MODEL]},
+                              default=str)
 
-        return {
+        return run_sql
+
+    # ------------------------------------------------------------------ #
+    # Full pipeline
+    # ------------------------------------------------------------------ #
+    def run(self, question: str, want_chart: bool = False, chart_type: str = "bar") -> Dict:
+        """Question -> SQL -> execution (with self-correction) -> answer. Never raises on bad SQL."""
+        log = _QueryLog()
+        agent = create_agent(
+            self.llm,
+            tools=[self._build_tool(log)],
+            system_prompt=SYSTEM_PROMPT.format(business_rules=BUSINESS_RULES, schema=self.schema),
+        )
+        try:
+            # Two graph steps per tool call: enough for every retry plus a few follow-up queries.
+            state = agent.invoke({"messages": [("user", question)]},
+                                 config={"recursion_limit": 2 * (self.max_retries + 5)})
+        except ReadOnlyViolation as exc:
+            # Never retry a permissions violation -- fail closed immediately.
+            return self._result(question, "blocked", log, error=str(exc),
+                                summary="Query blocked: the agent is restricted to read-only SELECT statements.")
+        except (RetryBudgetExhausted, GraphRecursionError) as exc:
+            return self._result(question, "failed", log, error=str(exc),
+                                summary=f"No valid query after {len(log.attempts)} attempt(s). Last error: {exc}")
+
+        answer = str(state["messages"][-1].text).strip()
+        if log.sql is None:
+            return self._result(question, "unsupported", log, summary=answer or "The question could not be translated.")
+
+        result = self._result(question, "answered", log, summary=answer or self._describe_rows(log))
+        if want_chart and log.rows:
+            try:
+                result["chart_path"] = generate_chart(log.rows, log.columns, chart_type=chart_type, title=question[:60])
+            except ValueError as exc:  # the result has no numeric column to plot
+                result["chart_error"] = str(exc)
+        return result
+
+    def _result(self, question: str, status: str, log: _QueryLog, summary: str, error: Optional[str] = None) -> Dict:
+        answered = status == "answered"
+        result = {
             "question": question,
-            "sql": sql,
-            "attempts": attempts,
-            "error": last_error,
-            "summary": f"Failed to produce a valid query after {self.max_retries} attempts. Last error: {last_error}",
+            "mode": self.mode,
+            "provider": self.provider,
+            "model": self.model_name,
+            "status": status,
+            "sql": log.sql if answered else (log.attempts[-1] if log.attempts else None),
+            "attempts": log.attempts,
+            "failed_attempts": len(log.errors),
+            "columns": log.columns if answered else [],
+            "rows": log.rows if answered else [],
+            "summary": summary,
         }
+        if error:
+            result["error"] = error
+        return result
 
     @staticmethod
-    def _summarize(question: str, rows: List[Tuple], columns: List[str]) -> str:
-        if not rows:
+    def _describe_rows(log: _QueryLog) -> str:
+        if not log.rows:
             return "The query returned no results."
-        preview = ", ".join(str(r) for r in rows[:5])
-        more = f" (+{len(rows) - 5} more rows)" if len(rows) > 5 else ""
-        return (
-            f"Found {len(rows)} row(s) for '{question}'. "
-            f"Columns: {columns}. Sample: {preview}{more}"
-        )
-
-
-if __name__ == "__main__":
-    agent = SQLAgent()
-
-    print("=== Demo 1: normal query ===")
-    result = agent.run("What is the total revenue per category?", want_chart=True)
-    print(result["sql"])
-    print(result["summary"])
-    if "chart_path" in result:
-        print("Chart saved to:", result["chart_path"])
-
-    print("\n=== Demo 2: self-correction (deliberately bad column name) ===")
-    result = agent.run("Show the price of each product (self-correction demo)")
-    print("Attempts made:", len(result["attempts"]))
-    for i, sql in enumerate(result["attempts"], 1):
-        print(f"  Attempt {i}: {sql}")
-    print(result["summary"])
-
-    print("\n=== Demo 3: read-only enforcement ===")
-    # Simulate an LLM trying to sneak in a write statement:
-    try:
-        agent._validate_read_only("DELETE FROM orders WHERE order_id = 1")
-    except ReadOnlyViolation as e:
-        print("Blocked as expected:", e)
+        preview = ", ".join(str(row) for row in log.rows[:5])
+        more = f" (+{len(log.rows) - 5} more rows)" if len(log.rows) > 5 else ""
+        return f"Found {len(log.rows)} row(s). Columns: {log.columns}. Sample: {preview}{more}"

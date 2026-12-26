@@ -1,12 +1,45 @@
-"""Task 10: the e-commerce database, and what the agent does without an API key."""
+"""Task 10: the LangChain agent, its self-correction loop and the read-only guard."""
 
 import sqlite3
 from contextlib import closing
+from typing import Any, List
 
 import pytest
+from langchain_core.language_models import BaseChatModel
+from langchain_core.messages import AIMessage, ToolMessage
+from langchain_core.outputs import ChatGeneration, ChatResult
 
 import database
-from sql_agent import MOCK_QUERIES, SQLAgent
+from demo_model import DEMO_QUERIES
+from sql_agent import ReadOnlyViolation, SQLAgent, validate_read_only
+
+
+class ScriptedModel(BaseChatModel):
+    """Plays the LLM: each reply is either a SQL query (tool call) or a final answer."""
+
+    replies: List[Any]
+    seen_messages: List[Any] = []
+
+    @property
+    def _llm_type(self):
+        return "scripted"
+
+    def bind_tools(self, tools, **kwargs):
+        return self
+
+    def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+        self.seen_messages[:] = messages
+        step = sum(isinstance(m, AIMessage) for m in messages)
+        reply = self.replies[min(step, len(self.replies) - 1)]
+        if isinstance(reply, dict):
+            message = AIMessage(content="", tool_calls=[{"name": "run_sql", "args": reply, "id": f"call_{step}"}])
+        else:
+            message = AIMessage(content=reply)
+        return ChatResult(generations=[ChatGeneration(message=message)])
+
+
+def sql(query):
+    return {"query": query}
 
 
 @pytest.fixture(scope="module")
@@ -14,6 +47,17 @@ def db_path(tmp_path_factory):
     path = str(tmp_path_factory.mktemp("db with spaces") / "shop.db")
     database.create_database(path)
     return path
+
+
+@pytest.fixture
+def demo_agent(db_path, monkeypatch):
+    for variable in ("OPENAI_API_KEY", "GOOGLE_API_KEY", "GROQ_API_KEY"):
+        monkeypatch.delenv(variable, raising=False)
+    return SQLAgent(db_path=db_path)
+
+
+def scripted_agent(db_path, *replies, **kwargs):
+    return SQLAgent(db_path=db_path, llm=ScriptedModel(replies=list(replies)), **kwargs)
 
 
 # --------------------------------------------------------------------- #
@@ -43,21 +87,86 @@ def test_connection_rejects_writes_even_without_the_guard(db_path):
 
 
 # --------------------------------------------------------------------- #
-# No API key configured
+# Read-only guard
 # --------------------------------------------------------------------- #
-@pytest.fixture
-def mock_agent(db_path, monkeypatch):
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    return SQLAgent(db_path=db_path)
+@pytest.mark.parametrize("query", [
+    "SELECT * FROM orders",
+    "SELECT * FROM orders;",
+    "WITH o AS (SELECT * FROM orders) SELECT COUNT(*) FROM o",
+    "SELECT * FROM products WHERE product_name = 'Drop; delete set'",
+    "SELECT REPLACE(email, '@example.com', '') FROM customers",
+])
+def test_guard_accepts_reads(query):
+    validate_read_only(query)
 
 
-@pytest.mark.parametrize("question", MOCK_QUERIES)
-def test_example_questions_are_answered(mock_agent, question):
-    result = mock_agent.run(question)
-    assert result["sql"] and result["rows"]
+@pytest.mark.parametrize("query", [
+    "DELETE FROM orders",
+    "WITH x AS (SELECT 1) DELETE FROM orders",
+    "SELECT 1; DROP TABLE orders",
+    "PRAGMA writable_schema = 1",
+    "/* SELECT */ UPDATE products SET unit_price = 0",
+])
+def test_guard_rejects_everything_else(query):
+    with pytest.raises(ReadOnlyViolation):
+        validate_read_only(query)
 
 
-def test_unknown_question_is_declined(mock_agent):
-    result = mock_agent.run("How many customers live in Egypt?")
-    assert result["sql"] is None
-    assert result["summary"].startswith("Unsupported question")
+# --------------------------------------------------------------------- #
+# Agent loop
+# --------------------------------------------------------------------- #
+def test_agent_answers_from_the_returned_rows(db_path):
+    agent = scripted_agent(db_path, sql("SELECT COUNT(*) AS n FROM customers"), "There are 15 customers.")
+    result = agent.run("How many customers?")
+    assert (result["status"], result["mode"]) == ("answered", "llm")
+    assert result["rows"] == [(15,)]
+    assert result["summary"] == "There are 15 customers."
+
+
+def test_database_error_is_fed_back_and_corrected(db_path):
+    agent = scripted_agent(db_path, sql("SELECT nmae FROM customers"), sql("SELECT first_name FROM customers"), "Done.")
+    result = agent.run("List the customers")
+    assert (result["status"], result["failed_attempts"], len(result["attempts"])) == ("answered", 1, 2)
+    assert result["sql"] == "SELECT first_name FROM customers"
+    tool_outputs = [m.content for m in agent.llm.seen_messages if isinstance(m, ToolMessage)]
+    assert "no such column: nmae" in tool_outputs[0]
+
+
+def test_retry_budget_is_enforced(db_path):
+    result = scripted_agent(db_path, sql("SELECT nope FROM customers"), max_retries=2).run("List the customers")
+    assert (result["status"], len(result["attempts"])) == ("failed", 2)
+    assert "no such column: nope" in result["error"]
+
+
+def test_write_attempt_is_blocked_without_a_retry(db_path):
+    agent = scripted_agent(db_path, sql("DELETE FROM customers"), sql("SELECT 1"), "Done.")
+    result = agent.run("Delete all customers")
+    assert (result["status"], len(result["attempts"]), result["rows"]) == ("blocked", 1, [])
+
+
+def test_model_that_never_stops_is_cut_off(db_path):
+    result = scripted_agent(db_path, sql("SELECT 1")).run("Loop")
+    assert result["status"] == "failed"
+
+
+# --------------------------------------------------------------------- #
+# Demo mode (no API key)
+# --------------------------------------------------------------------- #
+@pytest.mark.parametrize("question", DEMO_QUERIES)
+def test_demo_mode_answers_its_example_questions(demo_agent, question):
+    result = demo_agent.run(question)
+    assert (result["mode"], result["status"]) == ("demo", "answered")
+    assert result["rows"]
+
+
+def test_demo_mode_shows_self_correction(demo_agent):
+    result = demo_agent.run("Show the price of each product (self-correction demo)")
+    assert result["failed_attempts"] == 1
+    assert "unit_prise" in result["attempts"][0] and "unit_price" in result["sql"]
+
+
+@pytest.mark.parametrize("question", ["How many customers do we have in Egypt?", "What is the weather today?"])
+def test_demo_mode_declines_unknown_questions(demo_agent, question):
+    result = demo_agent.run(question)
+    assert (result["status"], result["rows"], result["sql"]) == ("unsupported", [], None)
+    assert "Unsupported question" in result["summary"]
