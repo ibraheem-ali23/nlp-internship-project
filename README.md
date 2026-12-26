@@ -1,9 +1,11 @@
 # NLP & Applied Machine Learning — Internship Project Portfolio
 
+[![tests](https://github.com/ibraheem-ali23/nlp-internship-project/actions/workflows/tests.yml/badge.svg)](https://github.com/ibraheem-ali23/nlp-internship-project/actions/workflows/tests.yml)
+
 A collection of four self-contained NLP/ML projects, ranging from a classic
 text-classification baseline to industry-level agentic systems (RAG search,
-Text-to-SQL). Every task is a standalone, runnable module with its own
-`main.py`, sample data, and (where applicable) a Streamlit UI.
+Text-to-SQL). Every task has its own `main.py`, sample data, and (where
+applicable) a Streamlit UI.
 
 ```
 nlp-internship-project/
@@ -11,9 +13,10 @@ nlp-internship-project/
 ├── task6_qa_transformers/          # Level 3 — Extractive QA with transformers
 ├── task8_rag_talent_search/        # Industry — RAG talent search engine
 ├── task10_text_to_sql_agent/       # Industry — Autonomous Text-to-SQL agent
-├── requirements.txt
-├── .gitignore
-└── README.md
+├── shared/llm.py                   # LLM provider settings used by tasks 8 and 10
+├── tests/                          # Offline test suite (no API key or model download)
+├── requirements.txt                # requirements-dev.txt adds pytest
+└── .env.example                    # Template for the optional API keys
 ```
 
 ## Quick Start
@@ -21,23 +24,22 @@ nlp-internship-project/
 ```bash
 git clone https://github.com/ibraheem-ali23/nlp-internship-project.git
 cd nlp-internship-project
-python -m venv venv && source venv/bin/activate      # optional but recommended
+python -m venv venv && source venv/bin/activate      # Windows: venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
-Each task can be run independently from inside its own folder — see the
-per-task sections below. Tasks 8 and 10 use an LLM (OpenAI by default) for
-their "industry level" reasoning steps; **both also work out of the box
-without an API key**, falling back to transparent, clearly-labeled
-mock/extractive logic so you can verify the full pipeline immediately.
+Each task runs from inside its own folder — see the per-task sections below.
 
-To enable full LLM functionality:
+Tasks 8 and 10 use an LLM. Copy `.env.example` to `.env` and fill in one key:
 
-```bash
-export OPENAI_API_KEY="sk-..."
-# or, for Gemini support in Task 8:
-export GOOGLE_API_KEY="..."
-```
+| Provider | Variable | Default model |
+|---|---|---|
+| OpenAI | `OPENAI_API_KEY` | `gpt-6-luna` |
+| Google Gemini | `GOOGLE_API_KEY` | `gemini-3.8-flash` |
+| Groq | `GROQ_API_KEY` | `openai/gpt-oss-120b` |
+
+`LLM_MODEL` overrides the default model. Without a key both tasks run in a
+**demo mode** that says so in every output; add `--require-llm` to fail instead.
 
 ---
 
@@ -45,11 +47,16 @@ export GOOGLE_API_KEY="..."
 
 **Folder:** `task1_sentiment_analysis/`
 
-Binary sentiment classifier trained on product reviews.
+Binary sentiment classifier trained and evaluated on the real IMDb review corpus.
 
-- **Preprocessing:** lowercasing, URL/HTML stripping, punctuation removal,
-  stopword removal, lemmatization (`preprocessing.py`).
-- **Vectorization:** TF-IDF (uni+bi-grams).
+- **Data:** IMDb with its official 25,000/25,000 train/test split. Repeated
+  reviews are removed, and a check fails the run if any review appears on both
+  sides of the split.
+- **Preprocessing:** lowercasing, URL/HTML stripping, negation handling,
+  punctuation and stopword removal, lemmatization (`preprocessing.py`). Negations
+  are attached to the word they modify ("didn't work" → `NOT_work`), because
+  plain stopword removal would turn "not good" into "good".
+- **Vectorization:** TF-IDF (uni+bi-grams), fitted on the training reviews only.
 - **Model:** Logistic Regression.
 - **Bonus 1:** Naive Bayes trained side-by-side for an accuracy comparison.
 - **Bonus 2:** Bar charts of the most frequent words in positive vs.
@@ -57,16 +64,26 @@ Binary sentiment classifier trained on product reviews.
 
 ```bash
 cd task1_sentiment_analysis
-python main.py                    # quick run on the bundled 220-row sample dataset
-python main.py --full             # use the real IMDb dataset (needs `datasets` + internet)
-python main.py --top-n 20         # change how many top words to visualize
+python main.py                    # full IMDb corpus (downloaded once)
+python main.py --sample-size 5000 # quicker run on 5,000 + 5,000 IMDb reviews
+python main.py --dataset sample   # offline smoke test on the bundled fixture
 ```
 
-Outputs: trained models in `models/`, word-frequency charts in `outputs/`.
+**Results on the IMDb test set** (24,801 reviews after removing
+duplicates, 24,781 for training) — saved in
+[`results/metrics_imdb.json`](task1_sentiment_analysis/results/metrics_imdb.json):
 
-> The bundled sample dataset is intentionally small and template-generated
-> so the project runs immediately with zero downloads. Use `--full` to train
-> on the real IMDb corpus for a realistic accuracy benchmark.
+| Model | Accuracy | Macro F1 |
+|---|---|---|
+| Logistic Regression | 89.1% | 89.1% |
+| Naive Bayes | 85.9% | 85.9% |
+
+Every run writes a record with the data source, row counts, removed duplicates
+and metrics. If IMDb cannot be downloaded the run stops; `--allow-fallback` opts
+into the bundled sample, and the record then says so.
+
+> `data/sample_reviews.csv` is a small, template-generated fixture for checking
+> that the pipeline runs. Its scores say nothing about real reviews.
 
 ---
 
@@ -74,25 +91,48 @@ Outputs: trained models in `models/`, word-frequency charts in `outputs/`.
 
 **Folder:** `task6_qa_transformers/`
 
-Extractive QA system built on HuggingFace `transformers` pipelines.
+Extractive QA system built on HuggingFace `transformers`.
 
-- **Core:** `qa_system.py` wraps any SQuAD-fine-tuned checkpoint
-  (BERT, DistilBERT, RoBERTa, ALBERT) behind one simple `.answer()` call.
+- **Core:** `qa_system.py` wraps any SQuAD-fine-tuned checkpoint behind one
+  simple `.answer()` call and decodes the answer span from the model's logits.
 - **Evaluation:** `evaluate.py` implements the official SQuAD **Exact Match**
-  and **F1** metrics from scratch, run against `data/sample_qa.json`.
-- **Bonus 1:** `--compare` mode benchmarks BERT vs. RoBERTa vs. ALBERT vs.
-  DistilBERT on the same questions.
+  and **F1** metrics from scratch and runs them on the **SQuAD v1.1 validation
+  set**. `--limit` draws a fixed random subset, and every report states how many
+  examples it covers.
+- **Bonus 1:** `--compare` benchmarks four architectures on the same questions.
+  All four checkpoints are fine-tuned on **SQuAD 2.0**, so the comparison is not
+  distorted by different training data. Because SQuAD 2.0 models can also
+  decline to answer, that ability is scored separately on unanswerable questions.
 - **Bonus 2:** `streamlit_app.py` — paste a passage + question in a browser
   UI and see the extracted answer and confidence score.
 
 ```bash
 cd task6_qa_transformers
-python main.py                                   # evaluate default model (DistilBERT)
-python main.py --model deepset/roberta-base-squad2
-python main.py --compare                         # BONUS: compare 4 base architectures
-python main.py --context "..." --question "..."  # ad-hoc single question
-streamlit run streamlit_app.py                    # BONUS UI
+python main.py                                          # quick check on 5 bundled questions
+python main.py --dataset squad                          # SQuAD v1.1 validation (10,570 questions)
+python main.py --compare --dataset squad --limit 500    # BONUS: compare 4 architectures
+python main.py --compare --dataset squad2 --limit 500   # ... including unanswerable questions
+python main.py --context "..." --question "..."         # ad-hoc single question
+streamlit run streamlit_app.py                          # BONUS UI
 ```
+
+**Results on SQuAD v1.1** — default model
+(`distilbert/distilbert-base-cased-distilled-squad`), all 10,570 validation
+questions: **Exact Match 79.6, F1 87.0**.
+
+**Architecture comparison** — the same 500 random questions from each dataset
+(259 of the 500 SQuAD 2.0 questions have no answer):
+
+| Model (fine-tuned on SQuAD 2.0) | v1.1 EM | v1.1 F1 | v2.0 F1 | v2.0 no-answer accuracy |
+|---|---|---|---|---|
+| BERT | 76.8 | 85.8 | 74.9 | 78.0 |
+| DistilBERT | 78.0 | 86.5 | 70.4 | 66.0 |
+| RoBERTa | 84.4 | 90.2 | 83.2 | 81.5 |
+| ALBERT | 80.4 | 89.5 | 81.1 | 80.7 |
+
+With 500 questions, differences of a few points between models are within
+sampling error. The result files are in
+[`results/`](task6_qa_transformers/results/).
 
 ---
 
@@ -103,33 +143,34 @@ streamlit run streamlit_app.py                    # BONUS UI
 Semantic resume search engine: embed → retrieve → LLM-evaluate.
 
 - **Vector DB:** FAISS, embedded locally with
-  `sentence-transformers/all-MiniLM-L6-v2` (no API key needed for indexing).
-- **LLM-Based Evaluation (required constraint):** the top-3 retrieved
-  resumes are passed to an LLM (OpenAI `gpt-4o-mini` by default, Gemini
-  optional) which writes a grounded, evidence-based explanation of each
-  candidate's fit for the query.
-- **Bonus 1 — Bias Check:** `bias_check.py` flags when a result set is
-  dominated by a single heuristic name-based group or a single university,
-  clearly labeled as an unverified, illustrative signal (**not** a real
-  demographic classifier — see the module docstring for the full
-  disclaimer).
+  `sentence-transformers/all-MiniLM-L6-v2` (no API key needed for indexing). The
+  index rebuilds itself when a resume changes.
+- **Retrieval:** the search fetches a wide pool of chunks, groups them by resume
+  and ranks each resume by its best chunk, so the top 3 are always three
+  different candidates, however long a single resume is.
+- **LLM-Based Evaluation (required constraint):** an LLM rates each candidate
+  and must support its explanation with quotes from the resume. Every quote is
+  checked against the retrieved text; quotes that do not appear there are
+  reported as unverified.
+- **Bonus 1 — Representation check:** `bias_check.py` flags a result set that is
+  dominated by one university, current employer or seniority level. It uses only
+  facts stated in the resumes, never infers personal traits from names, and is
+  **not** a demographic or fairness audit.
 - **Bonus 2 — Chat UI:** `streamlit_app.py` lets a recruiter chat with the
-  resume database and see retrieved candidates, the LLM explanation, and
-  the bias-check report inline.
+  resume database. The active evaluation mode is always visible.
 
 ```bash
 cd task8_rag_talent_search
-python main.py --build-index                                 # build the FAISS index
 python main.py --query "Who has RAG and LangChain experience?"
+python main.py --query "..." --provider groq --require-llm
 streamlit run streamlit_app.py                                 # BONUS chat UI
 ```
 
 Six sample resumes are bundled in `data/sample_resumes/` — drop in your own
-`.txt` resumes and re-run `--build-index` to search your own dataset.
+`.txt` resumes to search your own dataset.
 
-> Without `OPENAI_API_KEY` / `GOOGLE_API_KEY` set, `explain_fit()` falls back
-> to a transparent, similarity-score-based summary instead of an LLM-written
-> one, so retrieval + bias-check still run end-to-end for a quick demo.
+> Without an API key the output is labelled `demo_fallback`: retrieval and the
+> representation check run, but candidates are listed as `not_evaluated`.
 
 ---
 
@@ -137,50 +178,51 @@ Six sample resumes are bundled in `data/sample_resumes/` — drop in your own
 
 **Folder:** `task10_text_to_sql_agent/`
 
-NL → SQL → execute → summarize, with real self-correction and hard
-read-only enforcement.
+NL → SQL → execute → answer, built as a **LangChain** agent with one tool,
+`run_sql`.
 
-- **Mock DB:** `database.py` creates and seeds a small SQLite "company" DB
-  (`employees`, `departments`, `sales`) on first run.
-- **Self-Correction Logic (required constraint):** if the generated SQL
-  fails, the actual database error message is fed back to the LLM, which
-  rewrites the query — verified to actually converge (e.g. a mistyped
-  `salray` column gets corrected to `salary` and the query succeeds on
-  retry), up to `--max-retries` attempts, without ever crashing.
+- **Mock e-commerce DB:** `database.py` creates a SQLite database with
+  `customers`, `products`, `orders` and `order_items` (15 customers, 12 products,
+  120 orders over 2024–2025). It is generated from a fixed seed, so answers are
+  reproducible.
+- **Self-Correction Logic (required constraint):** a database error is returned
+  to the model as the tool result, and the model rewrites the query, up to
+  `--max-retries` failed attempts.
 - **Bonus 1 — Chart Tool:** `chart_tool.py` renders bar/line charts from
-  query results instead of (or alongside) a text summary.
-- **Bonus 2 — Read-Only Permissions:** enforced at **two layers**: a
-  keyword/statement-type check, *and* the SQLite connection itself is opened
-  in native `mode=ro` URI mode, so even a write statement that slipped past
-  the check is rejected by SQLite at the OS/driver level — verified with a
-  direct `DELETE` attempt in testing.
+  query results alongside the text answer.
+- **Bonus 2 — Read-Only Permissions:** enforced at **two layers**: a statement
+  check that accepts a single `SELECT`, *and* a SQLite connection opened in
+  native `mode=ro`, which rejects writes even if one slipped past the check.
+- **Benchmark:** `benchmark.py` runs 12 questions (joins, grouping, date filters,
+  aggregations) and compares the returned rows with hand-written reference queries.
+  It needs an API key, and no score is reported here yet.
 
 ```bash
 cd task10_text_to_sql_agent
-python main.py --question "What is the total salary per department?" --chart
+python main.py --question "What is the total revenue per category?" --chart
+python main.py --question "What was the monthly revenue in 2025?" --chart --chart-type line
 python main.py --interactive                     # interactive query loop
+python benchmark.py                              # needs an API key
 ```
 
-> Without `OPENAI_API_KEY` set, the agent uses a small deterministic
-> pattern-matcher instead of a real LLM (including a deliberately "buggy"
-> query pattern used purely to demonstrate the self-correction loop), so the
-> full execution/retry/read-only pipeline is testable with zero setup.
+> Without an API key the same agent runs on a small offline model that knows six
+> example questions, one of them misspelled on purpose to show the
+> self-correction loop. Any other question gets a clear "unsupported" answer.
 
 ---
 
-## Notes for Reviewers / Recruiters
+## Tests
 
-- Every task was executed and verified locally during development (dataset
-  loading, training, retrieval, self-correction, and read-only enforcement
-  were all exercised with real runs, not just written and assumed to work).
-- LLM-dependent steps (Tasks 8 & 10) are designed to **degrade gracefully**
-  rather than crash when no API key is present, so the architecture and
-  control flow can be inspected and demoed without any paid API usage.
-- The bias-check feature in Task 8 is explicitly scoped as an illustrative,
-  heuristic pattern-detector, not a validated fairness/demographic
-  classifier — see its module docstring for the full disclaimer. Treat it as
-  a conversation-starter for auditing retrieval systems, not a compliance
-  tool.
+```bash
+pip install -r requirements-dev.txt
+pytest
+```
+
+The suite needs no API key, model or dataset (only two NLTK word lists). It covers the
+negation handling, the train/test overlap check, the SQuAD metrics, distinct
+candidate retrieval, the evidence check, the read-only guard and the full agent
+loop (driven by a scripted model). It also runs on every push through GitHub
+Actions.
 
 ## License
 
