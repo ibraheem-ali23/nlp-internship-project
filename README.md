@@ -116,6 +116,8 @@ python main.py --context "..." --question "..."         # ad-hoc single question
 streamlit run streamlit_app.py                          # BONUS UI
 ```
 
+<img src="docs/images/task6_qa_app.png" alt="The question answering app extracts Lake Nasser from a passage about the Aswan High Dam" width="560">
+
 **Results on SQuAD v1.1** — default model
 (`distilbert/distilbert-base-cased-distilled-squad`), all 10,570 validation
 questions: **Exact Match 79.6, F1 87.0**.
@@ -165,6 +167,8 @@ python main.py --query "Who has RAG and LangChain experience?"
 python main.py --query "..." --provider groq --require-llm
 streamlit run streamlit_app.py                                 # BONUS chat UI
 ```
+
+<img src="docs/images/task8_talent_search.png" alt="The talent search chat rates three candidates and quotes their resumes" width="640">
 
 **Example LLM run** (`gemini-3.5-flash-lite`, query "Who has RAG and LangChain experience?"), saved in
 [`results/example_gemini.json`](task8_rag_talent_search/results/example_gemini.json).
@@ -216,6 +220,10 @@ python main.py --interactive                     # interactive query loop
 python benchmark.py                              # needs an API key
 python benchmark.py --stale-schema --delay 16    # self-correction; --delay suits low rate limits
 ```
+
+Chart drawn by the agent for "What was the monthly revenue in 2025?":
+
+<img src="docs/images/task10_monthly_revenue.png" alt="Line chart of monthly revenue in 2025" width="640">
 
 **Benchmark results** (`gemini-3.5-flash-lite`), saved in
 [`results/`](task10_text_to_sql_agent/results/):
