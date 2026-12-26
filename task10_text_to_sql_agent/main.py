@@ -2,8 +2,8 @@
 main.py — Task 10: Autonomous Text-to-SQL Agent (CLI entry point)
 
 Usage:
-    python main.py --question "What is the total salary per department?"
-    python main.py --question "Show total sales by employee" --chart
+    python main.py --question "What is the total revenue per category?"
+    python main.py --question "What was the monthly revenue in 2025?" --chart
     python main.py --interactive
 """
 

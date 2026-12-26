@@ -20,7 +20,7 @@ task1_sentiment_analysis/results/*
 !task1_sentiment_analysis/results/metrics_imdb.json
 task6_qa_transformers/outputs/
 task8_rag_talent_search/vector_store/
-task10_text_to_sql_agent/data/company.db
+task10_text_to_sql_agent/data/*.db
 task10_text_to_sql_agent/outputs/
 
 # OS / editor

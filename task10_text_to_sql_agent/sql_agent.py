@@ -25,12 +25,49 @@ import sqlite3
 from typing import Dict, List, Optional, Tuple
 
 from chart_tool import generate_chart
-from database import DB_PATH, create_database, get_read_only_connection, get_schema_description
+from database import BUSINESS_RULES, DB_PATH, create_database, get_read_only_connection, get_schema_description
 
 # Only SELECT statements are ever allowed to reach the database.
 _WRITE_KEYWORDS = re.compile(
     r"\b(INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|REPLACE|TRUNCATE|ATTACH|PRAGMA)\b", re.IGNORECASE
 )
+
+
+_SOLD = "o.status IN ('completed', 'shipped')"
+
+MOCK_QUERIES = {
+    "What is the total revenue per category?": (
+        "SELECT p.category, ROUND(SUM(oi.quantity * oi.unit_price), 2) AS revenue "
+        "FROM order_items oi JOIN orders o ON o.order_id = oi.order_id "
+        "JOIN products p ON p.product_id = oi.product_id "
+        f"WHERE {_SOLD} GROUP BY p.category ORDER BY revenue DESC"
+    ),
+    "Who are the top 5 customers by total spending?": (
+        "SELECT c.first_name, c.last_name, ROUND(SUM(oi.quantity * oi.unit_price), 2) AS total_spent "
+        "FROM customers c JOIN orders o ON o.customer_id = c.customer_id "
+        "JOIN order_items oi ON oi.order_id = o.order_id "
+        f"WHERE {_SOLD} GROUP BY c.customer_id ORDER BY total_spent DESC LIMIT 5"
+    ),
+    "What was the monthly revenue in 2025?": (
+        "SELECT strftime('%Y-%m', o.order_date) AS month, ROUND(SUM(oi.quantity * oi.unit_price), 2) AS revenue "
+        "FROM orders o JOIN order_items oi ON oi.order_id = o.order_id "
+        f"WHERE {_SOLD} AND o.order_date BETWEEN '2025-01-01' AND '2025-12-31' "
+        "GROUP BY month ORDER BY month"
+    ),
+    "How many orders are there per status?": (
+        "SELECT status, COUNT(*) AS order_count FROM orders GROUP BY status ORDER BY order_count DESC"
+    ),
+    "How many customers do we have?": "SELECT COUNT(*) AS customer_count FROM customers",
+    # Deliberately misspelled column: demonstrates the self-correction loop without an LLM.
+    "Show the price of each product (self-correction demo)": "SELECT product_name, unit_prise FROM products",
+}
+
+
+def _normalize(question: str) -> str:
+    return " ".join(re.findall(r"\w+", question.lower()))
+
+
+_QUERY_BY_QUESTION = {_normalize(question): sql for question, sql in MOCK_QUERIES.items()}
 
 
 class ReadOnlyViolation(Exception):
@@ -65,7 +102,7 @@ class SQLAgent:
             "write SELECT statements -- never INSERT, UPDATE, DELETE, DROP, ALTER, "
             "or any other write/DDL statement. Return ONLY the raw SQL query, with "
             "no markdown formatting, no explanation, no semicolon-separated multiple "
-            f"statements.\n\nDatabase schema:\n{self.schema}"
+            f"statements.\n\nBusiness rules: {BUSINESS_RULES}\n\nDatabase schema:\n{self.schema}"
         )
         user_prompt = f"Question: {question}"
         if previous_error and previous_sql:
@@ -97,45 +134,18 @@ class SQLAgent:
         remains fully runnable for demo/testing purposes.
 
         When `previous_error` is supplied (i.e. we're being asked to
-        self-correct), it applies simple, transparent fixes -- e.g. an
-        "no such column" error naming a typo'd column gets corrected to the
-        closest real column name -- to demonstrate the self-correction loop
-        actually converging, even without a real LLM in the loop.
+        self-correct), it repairs the one misspelled column of `MOCK_QUERIES` to
+        demonstrate the self-correction loop actually converging, even without
+        a real LLM in the loop.
         """
         if previous_error and previous_sql:
-            match = re.search(r"no such column:\s*(\w+)", previous_error, re.IGNORECASE)
-            if match:
-                bad_col = match.group(1)
-                known_columns = {
-                    "salray": "salary", "salaris": "salary", "frist_name": "first_name",
-                }
-                fixed_col = known_columns.get(bad_col.lower())
-                if fixed_col:
-                    return re.sub(rf"\b{re.escape(bad_col)}\b", fixed_col, previous_sql, flags=re.IGNORECASE)
+            if "no such column: unit_prise" in previous_error:
+                return previous_sql.replace("unit_prise", "unit_price")
             # Unknown error type in mock mode -- fall back to a safe generic query.
-            return "SELECT * FROM employees LIMIT 5"
+            return "SELECT * FROM products LIMIT 5"
 
-        q = question.lower()
-        if "total salary" in q and "department" in q:
-            return (
-                "SELECT d.department_name, SUM(e.salary) as total_salary "
-                "FROM employees e JOIN departments d ON e.department_id = d.department_id "
-                "GROUP BY d.department_name"
-            )
-        if "highest" in q and "salary" in q:
-            return "SELECT first_name, last_name, salary FROM employees ORDER BY salary DESC LIMIT 1"
-        if "how many employees" in q or "count of employees" in q or "number of employees" in q:
-            return "SELECT COUNT(*) as employee_count FROM employees"
-        if "total sales" in q or "sales by employee" in q:
-            return (
-                "SELECT e.first_name || ' ' || e.last_name as employee_name, SUM(s.amount) as total_sales "
-                "FROM sales s JOIN employees e ON s.employee_id = e.employee_id "
-                "GROUP BY employee_name ORDER BY total_sales DESC"
-            )
-        if "salray" in q or "salaris" in q:  # intentionally trigger self-correction demo
-            return "SELECT first_name, last_name, salray FROM employees"
-        # generic fallback
-        return "SELECT * FROM employees LIMIT 5"
+        # generic fallback for questions that are not in the table
+        return _QUERY_BY_QUESTION.get(_normalize(question), "SELECT * FROM products LIMIT 5")
 
     # ------------------------------------------------------------------ #
     # Execution with self-correction
@@ -227,14 +237,14 @@ if __name__ == "__main__":
     agent = SQLAgent()
 
     print("=== Demo 1: normal query ===")
-    result = agent.run("What is the total salary per department?", want_chart=True)
+    result = agent.run("What is the total revenue per category?", want_chart=True)
     print(result["sql"])
     print(result["summary"])
     if "chart_path" in result:
         print("Chart saved to:", result["chart_path"])
 
     print("\n=== Demo 2: self-correction (deliberately bad column name) ===")
-    result = agent.run("Show me the salray of employees")
+    result = agent.run("Show the price of each product (self-correction demo)")
     print("Attempts made:", len(result["attempts"]))
     for i, sql in enumerate(result["attempts"], 1):
         print(f"  Attempt {i}: {sql}")
@@ -243,6 +253,6 @@ if __name__ == "__main__":
     print("\n=== Demo 3: read-only enforcement ===")
     # Simulate an LLM trying to sneak in a write statement:
     try:
-        agent._validate_read_only("DELETE FROM employees WHERE employee_id = 1")
+        agent._validate_read_only("DELETE FROM orders WHERE order_id = 1")
     except ReadOnlyViolation as e:
         print("Blocked as expected:", e)
