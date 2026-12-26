@@ -39,7 +39,7 @@ MODE_LABELS = {
 
 INITIAL_POOL_PER_CANDIDATE = 5  # chunks fetched per requested candidate before grouping
 MAX_CHUNKS_PER_CANDIDATE = 4    # best-matching chunks of one resume passed to the LLM
-MIN_QUOTE_LENGTH = 10           # shorter "quotes" ("SQL") match almost any resume
+MIN_QUOTE_LENGTH = 10           # a rating cannot rest on shorter quotes alone ("SQL" matches almost any resume)
 
 
 class CandidateAssessment(BaseModel):
@@ -48,7 +48,8 @@ class CandidateAssessment(BaseModel):
     candidate_file: str = Field(description="The candidate's file name, exactly as given.")
     fit: Literal["strong", "partial", "weak"] = Field(description="How well the resume matches the query.")
     explanation: str = Field(description="2-3 sentences on why the candidate does or does not fit.")
-    evidence: List[str] = Field(description="1-3 short quotes copied word for word from this candidate's resume.")
+    evidence: List[str] = Field(description="1-3 short quotes copied word for word from this candidate's resume. "
+                                            "Each is a phrase of several words, not a single word.")
 
 
 class FitReport(BaseModel):
@@ -71,14 +72,19 @@ def _normalize(text: str) -> str:
 
 
 def verify_evidence(quotes: List[str], resume_text: str) -> Dict:
-    """Split quotes into those found in the resume text and those that are not."""
+    """Split quotes into those found in the resume text and those that are not.
+
+    The result is grounded when every quote was found and at least one of them
+    is long enough to mean something.
+    """
     haystack = f" {_normalize(resume_text)} "
     verified, unverified = [], []
     for quote in quotes:
         needle = _normalize(quote)
-        found = len(needle) >= MIN_QUOTE_LENGTH and f" {needle} " in haystack
+        found = bool(needle) and f" {needle} " in haystack
         (verified if found else unverified).append(quote)
-    return {"evidence": verified, "unverified_quotes": unverified, "grounded": bool(verified) and not unverified}
+    substantial = any(len(_normalize(quote)) >= MIN_QUOTE_LENGTH for quote in verified)
+    return {"evidence": verified, "unverified_quotes": unverified, "grounded": substantial and not unverified}
 
 
 class TalentSearchEngine:

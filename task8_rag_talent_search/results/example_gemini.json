@@ -19,11 +19,11 @@
       "matched_chunks": 1,
       "assessment": {
         "fit": "strong",
-        "explanation": "Aisha Al-Farsi is a strong fit for the query as her resume explicitly lists both LangChain and retrieval-augmented generation (RAG) in her skills and summary sections, along with professional experience building RAG-based systems.",
+        "explanation": "Aisha Al-Farsi is a strong fit as her summary explicitly mentions retrieval-augmented generation and her skills list both LangChain and RAG. Additionally, she built a RAG-based enterprise search engine in her experience.",
         "evidence": [
-          "specializing in large language models, retrieval-augmented generation, and model evaluation frameworks",
-          "Skills: Python, PyTorch, LangChain, LlamaIndex, Vector Databases, RAG, Prompt Engineering, CUDA",
-          "Built a RAG-based enterprise search engine used by 50+ internal teams"
+          "retrieval-augmented generation",
+          "LangChain",
+          "RAG"
         ],
         "unverified_quotes": [],
         "grounded": true
@@ -41,11 +41,11 @@
       "matched_chunks": 1,
       "assessment": {
         "fit": "strong",
-        "explanation": "Priya Sharma is a strong fit for the query, listing LangChain in her technical skills and detailing hands-on experience with retrieval-augmented generation (RAG) in her professional work.",
+        "explanation": "Priya Sharma has direct experience with the requested technologies, listing LangChain in her skills and referencing retrieval-augmented generation and RAG in her summary and experience.",
         "evidence": [
-          "Published research on retrieval-augmented generation.",
-          "Skills: Python, LangChain, spaCy, Hugging Face Transformers, FAISS, ChromaDB, SQL, scikit-learn",
-          "Built a semantic search platform using vector embeddings and RAG, improving search relevance by 35%."
+          "retrieval-augmented generation",
+          "LangChain",
+          "RAG"
         ],
         "unverified_quotes": [],
         "grounded": true
@@ -63,10 +63,10 @@
       "matched_chunks": 1,
       "assessment": {
         "fit": "weak",
-        "explanation": "Marcus Webb does not fit the query, as his resume focuses entirely on frontend development and does not mention RAG, LangChain, or any related machine learning experience.",
+        "explanation": "Marcus Webb's resume does not support the query, as he is a frontend developer whose background is entirely focused on React, TypeScript, and web development without any mention of RAG or LangChain.",
         "evidence": [
-          "Frontend developer with 3 years of experience crafting responsive web applications using React and TypeScript.",
-          "Skills: JavaScript, TypeScript, React, Next.js, CSS, Figma, REST APIs"
+          "Frontend developer with 3 years of experience",
+          "React and TypeScript"
         ],
         "unverified_quotes": [],
         "grounded": true

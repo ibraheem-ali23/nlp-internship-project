@@ -115,6 +115,15 @@ def test_evidence_check_ignores_punctuation_but_rejects_trivial_quotes():
     assert not verify_evidence([], "anything")["grounded"]
 
 
+def test_short_quotes_are_not_reported_as_missing_from_the_resume():
+    resume = "Skills: Python, LangChain. Built a RAG-based search engine."
+    result = verify_evidence(["LangChain", "RAG-based search engine"], resume)
+    assert (result["unverified_quotes"], result["grounded"]) == ([], True)
+    result = verify_evidence(["LangChain"], resume)  # in the resume, but too little to rest a rating on
+    assert (result["evidence"], result["unverified_quotes"], result["grounded"]) == (["LangChain"], [], False)
+    assert verify_evidence(["Lang", "Kafka", "..."], resume)["unverified_quotes"] == ["Lang", "Kafka", "..."]
+
+
 def test_index_is_rebuilt_when_a_resume_changes(tmp_path):
     resume_dir, index_dir = tmp_path / "resumes", tmp_path / "index"
     resume_dir.mkdir()
