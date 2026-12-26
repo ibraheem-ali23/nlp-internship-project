@@ -21,6 +21,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--top-k", type=int, default=3, help="Number of top candidates to retrieve.")
     parser.add_argument("--provider", type=str, default="auto", choices=PROVIDER_CHOICES,
                         help="LLM provider; 'auto' uses the first one with an API key.")
+    parser.add_argument("--output", type=str, default=None, help="Also write the result to this JSON file.")
     parser.add_argument("--require-llm", action="store_true",
                         help="Fail instead of using the demo fallback when no API key is configured.")
     return parser.parse_args()
@@ -42,7 +43,11 @@ def main() -> None:
         result = engine.search(args.query, top_k=args.top_k)
         for candidate in result["candidates"]:
             del candidate["resume_text"]
-        print(json.dumps(result, indent=2, ensure_ascii=False))
+        text = json.dumps(result, indent=2, ensure_ascii=False)
+        print(text)
+        if args.output:
+            with open(args.output, "w", encoding="utf-8") as f:
+                f.write(text + "\n")
     elif not args.build_index:
         print("Nothing to do. Use --build-index and/or --query '...'. See --help for options.")
 

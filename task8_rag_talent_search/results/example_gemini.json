@@ -1,0 +1,97 @@
+{
+  "query": "Who has RAG and LangChain experience?",
+  "evaluation": {
+    "mode": "llm",
+    "label": "LLM evaluation",
+    "provider": "gemini",
+    "model": "gemini-3.5-flash-lite"
+  },
+  "candidates": [
+    {
+      "name": "Aisha Al-Farsi",
+      "title": "Machine Learning Researcher",
+      "education": "Ph.D. in Machine Learning, University of Toronto",
+      "university": "University of Toronto",
+      "employer": "OpenLabs AI",
+      "seniority": "unknown",
+      "source_file": "resume_05.txt",
+      "similarity_score": 0.252,
+      "matched_chunks": 1,
+      "assessment": {
+        "fit": "strong",
+        "explanation": "Aisha Al-Farsi is a strong fit for the query as her resume explicitly lists both LangChain and retrieval-augmented generation (RAG) in her skills and summary sections, along with professional experience building RAG-based systems.",
+        "evidence": [
+          "specializing in large language models, retrieval-augmented generation, and model evaluation frameworks",
+          "Skills: Python, PyTorch, LangChain, LlamaIndex, Vector Databases, RAG, Prompt Engineering, CUDA",
+          "Built a RAG-based enterprise search engine used by 50+ internal teams"
+        ],
+        "unverified_quotes": [],
+        "grounded": true
+      }
+    },
+    {
+      "name": "Priya Sharma",
+      "title": "Data Scientist / NLP Specialist",
+      "education": "M.S. in Data Science, Carnegie Mellon University",
+      "university": "Carnegie Mellon University",
+      "employer": "SearchWorks",
+      "seniority": "unknown",
+      "source_file": "resume_03.txt",
+      "similarity_score": 0.1973,
+      "matched_chunks": 1,
+      "assessment": {
+        "fit": "strong",
+        "explanation": "Priya Sharma is a strong fit for the query, listing LangChain in her technical skills and detailing hands-on experience with retrieval-augmented generation (RAG) in her professional work.",
+        "evidence": [
+          "Published research on retrieval-augmented generation.",
+          "Skills: Python, LangChain, spaCy, Hugging Face Transformers, FAISS, ChromaDB, SQL, scikit-learn",
+          "Built a semantic search platform using vector embeddings and RAG, improving search relevance by 35%."
+        ],
+        "unverified_quotes": [],
+        "grounded": true
+      }
+    },
+    {
+      "name": "Marcus Webb",
+      "title": "Frontend Developer",
+      "education": "B.S. in Information Technology, University of Michigan",
+      "university": "University of Michigan",
+      "employer": "PixelCraft",
+      "seniority": "unknown",
+      "source_file": "resume_04.txt",
+      "similarity_score": 0.195,
+      "matched_chunks": 1,
+      "assessment": {
+        "fit": "weak",
+        "explanation": "Marcus Webb does not fit the query, as his resume focuses entirely on frontend development and does not mention RAG, LangChain, or any related machine learning experience.",
+        "evidence": [
+          "Frontend developer with 3 years of experience crafting responsive web applications using React and TypeScript.",
+          "Skills: JavaScript, TypeScript, React, Next.js, CSS, Figma, REST APIs"
+        ],
+        "unverified_quotes": [],
+        "grounded": true
+      }
+    }
+  ],
+  "bias_check": {
+    "candidates_examined": 3,
+    "distributions": {
+      "university": {
+        "University of Toronto": 1,
+        "Carnegie Mellon University": 1,
+        "University of Michigan": 1
+      },
+      "employer": {
+        "OpenLabs AI": 1,
+        "SearchWorks": 1,
+        "PixelCraft": 1
+      },
+      "seniority": {
+        "unknown": 3
+      }
+    },
+    "flags": [],
+    "is_flagged": false,
+    "disclaimer": "Compares only the university, current employer and seniority stated in the resumes. This is not a demographic or fairness audit and must not be used to make hiring decisions."
+  }
+}
